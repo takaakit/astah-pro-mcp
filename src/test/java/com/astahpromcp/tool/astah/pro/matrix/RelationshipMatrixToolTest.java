@@ -4,6 +4,7 @@ import com.astahpromcp.tool.ToolDefinition;
 import com.astahpromcp.tool.astah.pro.AstahElementType;
 import com.astahpromcp.tool.astah.pro.AstahProToolSupport;
 import com.astahpromcp.tool.astah.pro.TestSupport;
+import com.astahpromcp.tool.astah.pro.TransactionSupport;
 import com.astahpromcp.tool.astah.pro.common.MatrixDirection;
 import com.astahpromcp.tool.astah.pro.common.MatrixRelationshipKind;
 import com.astahpromcp.tool.astah.pro.common.MatrixShowElements;
@@ -61,7 +62,6 @@ import java.awt.geom.Point2D;
 import java.lang.reflect.Method;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -82,6 +82,7 @@ public class RelationshipMatrixToolTest {
     Path tempDir;
     
     private ProjectAccessor projectAccessor;
+    private TransactionSupport transactionSupport;
     private RelationshipMatrixTool tool;
     private Method retrieveRelationshipMatrix;
     
@@ -135,6 +136,7 @@ public class RelationshipMatrixToolTest {
         AstahAPI astahApi = AstahAPI.getAstahAPI();
         projectAccessor = astahApi.getProjectAccessor();
         projectAccessor.create();
+        transactionSupport = new TransactionSupport(projectAccessor.getTransactionManager());
         AstahProToolSupport astahProToolSupport = new AstahProToolSupport(projectAccessor);
         
         // Tool
@@ -293,87 +295,6 @@ public class RelationshipMatrixToolTest {
         return dependency;
     }
     
-    // The criteria of an axis
-    private record Axis(List<String> scopeIds, boolean includeNestedElements, List<String> elementTypes, List<String> stereotypes) {
-        
-        MatrixRowCriteriaDTO asRows() {
-            return new MatrixRowCriteriaDTO(scopeIds, includeNestedElements, elementTypes, stereotypes);
-        }
-        
-        MatrixColumnCriteriaDTO asColumns() {
-            return new MatrixColumnCriteriaDTO(scopeIds, includeNestedElements, elementTypes, stereotypes);
-        }
-        
-        Axis withStereotypes(String... stereotypes) {
-            return new Axis(scopeIds, includeNestedElements, elementTypes, List.of(stereotypes));
-        }
-        
-        Axis withoutNestedElements() {
-            return new Axis(scopeIds, false, elementTypes, stereotypes);
-        }
-    }
-    
-    // The elements of the types in the scopes, nested elements included; no scope searches the whole project, and no type takes every one but the packages
-    private static Axis axis(List<String> elementTypes, INamedElement... scopes) {
-        return new Axis(Arrays.stream(scopes).map(INamedElement::getId).toList(), true, elementTypes, List.of());
-    }
-    
-    private static List<String> types(String... typeNames) {
-        return List.of(typeNames);
-    }
-    
-    private MatrixMarkdown matrix(Axis rows, Axis columns, MatrixDirection direction, MatrixRelationshipKind... kinds) throws Exception {
-        return matrix(rows, columns, List.of(kinds), direction, MatrixShowElements.ALL, false);
-    }
-    
-    private MatrixMarkdown matrix(
-            Axis rows,
-            Axis columns,
-            List<MatrixRelationshipKind> kinds,
-            MatrixDirection direction,
-            MatrixShowElements showElements,
-            boolean listRelationships) throws Exception {
-        return matrix(rows, columns, kinds, direction, showElements, false, false, listRelationships);
-    }
-    
-    private MatrixMarkdown matrix(
-            Axis rows,
-            Axis columns,
-            List<MatrixRelationshipKind> kinds,
-            MatrixDirection direction,
-            MatrixShowElements showElements,
-            boolean includeImpliedRelationships,
-            boolean groupByPackage,
-            boolean listRelationships) throws Exception {
-        // Create input DTO
-        RelationshipMatrixDTO inputDTO = createInputDTO(
-            rows,
-            columns,
-            kinds,
-            direction,
-            showElements,
-            includeImpliedRelationships,
-            groupByPackage,
-            listRelationships);
-        
-        // ----------------------------------------
-        // Call retrieveRelationshipMatrix()
-        // ----------------------------------------
-        List<McpSchema.Content> contents = TestSupport.instance().invokeToolMethodReturningContents(
-            retrieveRelationshipMatrix,
-            tool,
-            inputDTO);
-        
-        // Check the contents
-        assertEquals(1, contents.size());
-        return new MatrixMarkdown(assertInstanceOf(McpSchema.TextContent.class, contents.get(0)).text());
-    }
-    
-    // The row elements of a matrix whose rows are the given axis, by name
-    private List<String> rowNames(Axis rows) throws Exception {
-        return names(matrix(rows, axis(types()), MatrixDirection.BOTH, SATISFY), "Rows");
-    }
-    
     private static List<String> names(MatrixMarkdown markdown, String section) {
         if (!markdown.section(section).get(0).startsWith("|")) {
             return List.of();
@@ -407,31 +328,6 @@ public class RelationshipMatrixToolTest {
         return String.join("; ", parts);
     }
     
-    // With both directions, every element listed, and no option set
-    private static RelationshipMatrixDTO createInputDTO(Axis rows, Axis columns, List<MatrixRelationshipKind> kinds) {
-        return createInputDTO(rows, columns, kinds, MatrixDirection.BOTH, MatrixShowElements.ALL, false, false, false);
-    }
-    
-    private static RelationshipMatrixDTO createInputDTO(
-            Axis rows,
-            Axis columns,
-            List<MatrixRelationshipKind> kinds,
-            MatrixDirection direction,
-            MatrixShowElements showElements,
-            boolean includeImpliedRelationships,
-            boolean groupByPackage,
-            boolean listRelationships) {
-        return new RelationshipMatrixDTO(
-            rows.asRows(),
-            columns.asColumns(),
-            kinds,
-            direction,
-            showElements,
-            includeImpliedRelationships,
-            groupByPackage,
-            listRelationships);
-    }
-    
     // The numbers a line is made of, in order, as the counts of elements and packages in the criteria
     private static List<Integer> numbersIn(String text) {
         return Pattern.compile("\\d+").matcher(text).results()
@@ -441,9 +337,28 @@ public class RelationshipMatrixToolTest {
     
     @Test
     void retrieveRelationshipMatrix_ok_listsTheBlocksThatSatisfyEachRequirement() throws Exception {
-        MatrixMarkdown markdown = matrix(axis(types("Requirement"), requirements), axis(types("Class")).withStereotypes("block"), MatrixDirection.COLUMN_TO_ROW, SATISFY);
+        // Create input DTO
+        RelationshipMatrixDTO inputDTO = new RelationshipMatrixDTO(
+            new MatrixRowCriteriaDTO(List.of(requirements.getId()), true, List.of("Requirement"), List.of()),
+            new MatrixColumnCriteriaDTO(List.of(), true, List.of("Class"), List.of("block")),
+            List.of(SATISFY),
+            MatrixDirection.COLUMN_TO_ROW,
+            MatrixShowElements.ALL,
+            false,
+            false,
+            false);
         
-        // Check output Markdown
+        // ----------------------------------------
+        // Call retrieveRelationshipMatrix()
+        // ----------------------------------------
+        List<McpSchema.Content> contents = TestSupport.instance().invokeToolMethodReturningContents(
+            retrieveRelationshipMatrix,
+            tool,
+            inputDTO);
+        
+        // Check the contents
+        assertEquals(1, contents.size());
+        MatrixMarkdown markdown = new MatrixMarkdown(assertInstanceOf(McpSchema.TextContent.class, contents.get(0)).text());
         // The criteria name the element type, the stereotype and the scope, and count the elements
         String rowCriteria = markdown.item("Criteria", "Rows");
         assertTrue(rowCriteria.contains("Requirement"), rowCriteria);
@@ -481,15 +396,28 @@ public class RelationshipMatrixToolTest {
     
     @Test
     void retrieveRelationshipMatrix_ok_listsTheRequirementsNoBlockSatisfiesWithEveryBlockToRelateThemTo() throws Exception {
-        MatrixMarkdown markdown = matrix(
-            axis(types("Requirement"), requirements),
-            axis(types("Class")).withStereotypes("block"),
+        // Create input DTO
+        RelationshipMatrixDTO inputDTO = new RelationshipMatrixDTO(
+            new MatrixRowCriteriaDTO(List.of(requirements.getId()), true, List.of("Requirement"), List.of()),
+            new MatrixColumnCriteriaDTO(List.of(), true, List.of("Class"), List.of("block")),
             List.of(SATISFY),
             MatrixDirection.COLUMN_TO_ROW,
             MatrixShowElements.ROWS_WITHOUT_RELATIONSHIPS,
+            false,
+            false,
             false);
         
-        // Check output Markdown
+        // ----------------------------------------
+        // Call retrieveRelationshipMatrix()
+        // ----------------------------------------
+        List<McpSchema.Content> contents = TestSupport.instance().invokeToolMethodReturningContents(
+            retrieveRelationshipMatrix,
+            tool,
+            inputDTO);
+        
+        // Check the contents
+        assertEquals(1, contents.size());
+        MatrixMarkdown markdown = new MatrixMarkdown(assertInstanceOf(McpSchema.TextContent.class, contents.get(0)).text());
         assertEquals(List.of("Legacy limit", "Weight"), names(markdown, "Rows"));
         assertEquals(List.of("BrakeSystem", "Engine", "Wheel"), names(markdown, "Columns"));
         assertEquals(brakeSystem.getId(), rowOf(markdown, "Columns", brakeSystem).get("ID"));
@@ -500,52 +428,259 @@ public class RelationshipMatrixToolTest {
     
     @Test
     void retrieveRelationshipMatrix_ok_showsOnlyTheRelationshipsThatGoTheWayAsked() throws Exception {
-        Axis rows = axis(types("Requirement"), requirements);
-        Axis columns = axis(types("Class")).withStereotypes("block");
+        // Create input DTO
+        RelationshipMatrixDTO rowToColumnInputDTO = new RelationshipMatrixDTO(
+            new MatrixRowCriteriaDTO(List.of(requirements.getId()), true, List.of("Requirement"), List.of()),
+            new MatrixColumnCriteriaDTO(List.of(), true, List.of("Class"), List.of("block")),
+            List.of(SATISFY),
+            MatrixDirection.ROW_TO_COLUMN,
+            MatrixShowElements.ALL,
+            false,
+            false,
+            false);
         
-        // Check output Markdown
+        // ----------------------------------------
+        // Call retrieveRelationshipMatrix()
+        // ----------------------------------------
+        List<McpSchema.Content> rowToColumnContents = TestSupport.instance().invokeToolMethodReturningContents(
+            retrieveRelationshipMatrix,
+            tool,
+            rowToColumnInputDTO);
+        
+        // Check the contents
+        assertEquals(1, rowToColumnContents.size());
+        MatrixMarkdown rowToColumnMarkdown = new MatrixMarkdown(assertInstanceOf(McpSchema.TextContent.class, rowToColumnContents.get(0)).text());
         // A block satisfies a requirement, so a satisfy goes from a column to a row here
-        assertEquals("0", matrix(rows, columns, MatrixDirection.ROW_TO_COLUMN, SATISFY).item("Summary", "Relationships matching the criteria"));
-        assertEquals("4", matrix(rows, columns, MatrixDirection.COLUMN_TO_ROW, SATISFY).item("Summary", "Relationships matching the criteria"));
-        assertEquals("4", matrix(rows, columns, MatrixDirection.BOTH, SATISFY).item("Summary", "Relationships matching the criteria"));
+        assertEquals("0", rowToColumnMarkdown.item("Summary", "Relationships matching the criteria"));
         
+        // Create input DTO
+        RelationshipMatrixDTO columnToRowInputDTO = new RelationshipMatrixDTO(
+            new MatrixRowCriteriaDTO(List.of(requirements.getId()), true, List.of("Requirement"), List.of()),
+            new MatrixColumnCriteriaDTO(List.of(), true, List.of("Class"), List.of("block")),
+            List.of(SATISFY),
+            MatrixDirection.COLUMN_TO_ROW,
+            MatrixShowElements.ALL,
+            false,
+            false,
+            false);
+        
+        // ----------------------------------------
+        // Call retrieveRelationshipMatrix()
+        // ----------------------------------------
+        List<McpSchema.Content> columnToRowContents = TestSupport.instance().invokeToolMethodReturningContents(
+            retrieveRelationshipMatrix,
+            tool,
+            columnToRowInputDTO);
+        
+        // Check the contents
+        assertEquals(1, columnToRowContents.size());
+        MatrixMarkdown columnToRowMarkdown = new MatrixMarkdown(assertInstanceOf(McpSchema.TextContent.class, columnToRowContents.get(0)).text());
+        assertEquals("4", columnToRowMarkdown.item("Summary", "Relationships matching the criteria"));
+        
+        // Create input DTO
+        RelationshipMatrixDTO bothInputDTO = new RelationshipMatrixDTO(
+            new MatrixRowCriteriaDTO(List.of(requirements.getId()), true, List.of("Requirement"), List.of()),
+            new MatrixColumnCriteriaDTO(List.of(), true, List.of("Class"), List.of("block")),
+            List.of(SATISFY),
+            MatrixDirection.BOTH,
+            MatrixShowElements.ALL,
+            false,
+            false,
+            false);
+        
+        // ----------------------------------------
+        // Call retrieveRelationshipMatrix()
+        // ----------------------------------------
+        List<McpSchema.Content> bothContents = TestSupport.instance().invokeToolMethodReturningContents(
+            retrieveRelationshipMatrix,
+            tool,
+            bothInputDTO);
+        
+        // Check the contents
+        assertEquals(1, bothContents.size());
+        MatrixMarkdown bothMarkdown = new MatrixMarkdown(assertInstanceOf(McpSchema.TextContent.class, bothContents.get(0)).text());
+        assertEquals("4", bothMarkdown.item("Summary", "Relationships matching the criteria"));
+        
+        // Create input DTO
+        RelationshipMatrixDTO swappedRowToColumnInputDTO = new RelationshipMatrixDTO(
+            new MatrixRowCriteriaDTO(List.of(), true, List.of("Class"), List.of("block")),
+            new MatrixColumnCriteriaDTO(List.of(requirements.getId()), true, List.of("Requirement"), List.of()),
+            List.of(SATISFY),
+            MatrixDirection.ROW_TO_COLUMN,
+            MatrixShowElements.ALL,
+            false,
+            false,
+            false);
+        
+        // ----------------------------------------
+        // Call retrieveRelationshipMatrix()
+        // ----------------------------------------
+        List<McpSchema.Content> swappedRowToColumnContents = TestSupport.instance().invokeToolMethodReturningContents(
+            retrieveRelationshipMatrix,
+            tool,
+            swappedRowToColumnInputDTO);
+        
+        // Check the contents
+        assertEquals(1, swappedRowToColumnContents.size());
+        MatrixMarkdown swappedRowToColumnMarkdown = new MatrixMarkdown(assertInstanceOf(McpSchema.TextContent.class, swappedRowToColumnContents.get(0)).text());
         // With the axes swapped, the same relationships go from a row to a column
-        MatrixMarkdown swapped = matrix(columns, rows, MatrixDirection.ROW_TO_COLUMN, SATISFY);
-        assertEquals("Stopping distance →satisfy; Wet road →satisfy", related(swapped, brakeSystem));
-        assertEquals("4", swapped.item("Summary", "Relationships matching the criteria"));
-        assertEquals("0", matrix(columns, rows, MatrixDirection.COLUMN_TO_ROW, SATISFY).item("Summary", "Relationships matching the criteria"));
+        assertEquals("Stopping distance →satisfy; Wet road →satisfy", related(swappedRowToColumnMarkdown, brakeSystem));
+        assertEquals("4", swappedRowToColumnMarkdown.item("Summary", "Relationships matching the criteria"));
+        
+        // Create input DTO
+        RelationshipMatrixDTO swappedColumnToRowInputDTO = new RelationshipMatrixDTO(
+            new MatrixRowCriteriaDTO(List.of(), true, List.of("Class"), List.of("block")),
+            new MatrixColumnCriteriaDTO(List.of(requirements.getId()), true, List.of("Requirement"), List.of()),
+            List.of(SATISFY),
+            MatrixDirection.COLUMN_TO_ROW,
+            MatrixShowElements.ALL,
+            false,
+            false,
+            false);
+        
+        // ----------------------------------------
+        // Call retrieveRelationshipMatrix()
+        // ----------------------------------------
+        List<McpSchema.Content> swappedColumnToRowContents = TestSupport.instance().invokeToolMethodReturningContents(
+            retrieveRelationshipMatrix,
+            tool,
+            swappedColumnToRowInputDTO);
+        
+        // Check the contents
+        assertEquals(1, swappedColumnToRowContents.size());
+        MatrixMarkdown swappedColumnToRowMarkdown = new MatrixMarkdown(assertInstanceOf(McpSchema.TextContent.class, swappedColumnToRowContents.get(0)).text());
+        assertEquals("0", swappedColumnToRowMarkdown.item("Summary", "Relationships matching the criteria"));
     }
     
     @Test
     void retrieveRelationshipMatrix_ok_tellsTheRequirementRelationshipsApartByTheirStereotypes() throws Exception {
-        Axis allRequirements = axis(types("Requirement"), requirements);
+        // Create input DTO
+        RelationshipMatrixDTO verifyInputDTO = new RelationshipMatrixDTO(
+            new MatrixRowCriteriaDTO(List.of(requirements.getId()), true, List.of("Requirement"), List.of()),
+            new MatrixColumnCriteriaDTO(List.of(tests.getId()), true, List.of("TestCase"), List.of()),
+            List.of(VERIFY),
+            MatrixDirection.BOTH,
+            MatrixShowElements.ALL,
+            false,
+            false,
+            false);
         
-        MatrixMarkdown verify = matrix(allRequirements, axis(types("TestCase"), tests), MatrixDirection.BOTH, VERIFY);
+        // ----------------------------------------
+        // Call retrieveRelationshipMatrix()
+        // ----------------------------------------
+        List<McpSchema.Content> verifyContents = TestSupport.instance().invokeToolMethodReturningContents(
+            retrieveRelationshipMatrix,
+            tool,
+            verifyInputDTO);
         
-        // Check output Markdown
-        assertEquals("Brake test ←verify", related(verify, stoppingDistance));
-        assertEquals("Wet brake test ←verify", related(verify, wetRoad));
-        assertEquals("2", verify.item("Summary", "Relationships matching the criteria"));
+        // Check the contents
+        assertEquals(1, verifyContents.size());
+        MatrixMarkdown verifyMarkdown = new MatrixMarkdown(assertInstanceOf(McpSchema.TextContent.class, verifyContents.get(0)).text());
+        assertEquals("Brake test ←verify", related(verifyMarkdown, stoppingDistance));
+        assertEquals("Wet brake test ←verify", related(verifyMarkdown, wetRoad));
+        assertEquals("2", verifyMarkdown.item("Summary", "Relationships matching the criteria"));
         
-        MatrixMarkdown refine = matrix(allRequirements, axis(types("Class"), design), MatrixDirection.BOTH, REFINE);
-        assertEquals("Caliper ←refine", related(refine, stoppingDistance));
-        assertEquals("1", refine.item("Summary", "Relationships matching the criteria"));
+        // Create input DTO
+        RelationshipMatrixDTO refineInputDTO = new RelationshipMatrixDTO(
+            new MatrixRowCriteriaDTO(List.of(requirements.getId()), true, List.of("Requirement"), List.of()),
+            new MatrixColumnCriteriaDTO(List.of(design.getId()), true, List.of("Class"), List.of()),
+            List.of(REFINE),
+            MatrixDirection.BOTH,
+            MatrixShowElements.ALL,
+            false,
+            false,
+            false);
         
-        MatrixMarkdown deriveAndCopy = matrix(allRequirements, allRequirements, MatrixDirection.ROW_TO_COLUMN, DERIVE_REQT, COPY);
-        assertEquals("Stopping distance →derive_reqt", related(deriveAndCopy, wetRoad));
-        assertEquals("Weight →copy", related(deriveAndCopy, legacyLimit));
-        assertEquals("2", deriveAndCopy.item("Summary", "Relationships matching the criteria"));
+        // ----------------------------------------
+        // Call retrieveRelationshipMatrix()
+        // ----------------------------------------
+        List<McpSchema.Content> refineContents = TestSupport.instance().invokeToolMethodReturningContents(
+            retrieveRelationshipMatrix,
+            tool,
+            refineInputDTO);
         
-        MatrixMarkdown trace = matrix(allRequirements, axis(types("Class")).withStereotypes("block"), MatrixDirection.BOTH, TRACE);
-        assertEquals("Wheel ←trace", related(trace, noiseLevel));
-        assertEquals("1", trace.item("Summary", "Relationships matching the criteria"));
+        // Check the contents
+        assertEquals(1, refineContents.size());
+        MatrixMarkdown refineMarkdown = new MatrixMarkdown(assertInstanceOf(McpSchema.TextContent.class, refineContents.get(0)).text());
+        assertEquals("Caliper ←refine", related(refineMarkdown, stoppingDistance));
+        assertEquals("1", refineMarkdown.item("Summary", "Relationships matching the criteria"));
+        
+        // Create input DTO
+        RelationshipMatrixDTO deriveReqtAndCopyInputDTO = new RelationshipMatrixDTO(
+            new MatrixRowCriteriaDTO(List.of(requirements.getId()), true, List.of("Requirement"), List.of()),
+            new MatrixColumnCriteriaDTO(List.of(requirements.getId()), true, List.of("Requirement"), List.of()),
+            List.of(DERIVE_REQT, COPY),
+            MatrixDirection.ROW_TO_COLUMN,
+            MatrixShowElements.ALL,
+            false,
+            false,
+            false);
+        
+        // ----------------------------------------
+        // Call retrieveRelationshipMatrix()
+        // ----------------------------------------
+        List<McpSchema.Content> deriveReqtAndCopyContents = TestSupport.instance().invokeToolMethodReturningContents(
+            retrieveRelationshipMatrix,
+            tool,
+            deriveReqtAndCopyInputDTO);
+        
+        // Check the contents
+        assertEquals(1, deriveReqtAndCopyContents.size());
+        MatrixMarkdown deriveReqtAndCopyMarkdown = new MatrixMarkdown(assertInstanceOf(McpSchema.TextContent.class, deriveReqtAndCopyContents.get(0)).text());
+        assertEquals("Stopping distance →derive_reqt", related(deriveReqtAndCopyMarkdown, wetRoad));
+        assertEquals("Weight →copy", related(deriveReqtAndCopyMarkdown, legacyLimit));
+        assertEquals("2", deriveReqtAndCopyMarkdown.item("Summary", "Relationships matching the criteria"));
+        
+        // Create input DTO
+        RelationshipMatrixDTO traceInputDTO = new RelationshipMatrixDTO(
+            new MatrixRowCriteriaDTO(List.of(requirements.getId()), true, List.of("Requirement"), List.of()),
+            new MatrixColumnCriteriaDTO(List.of(), true, List.of("Class"), List.of("block")),
+            List.of(TRACE),
+            MatrixDirection.BOTH,
+            MatrixShowElements.ALL,
+            false,
+            false,
+            false);
+        
+        // ----------------------------------------
+        // Call retrieveRelationshipMatrix()
+        // ----------------------------------------
+        List<McpSchema.Content> traceContents = TestSupport.instance().invokeToolMethodReturningContents(
+            retrieveRelationshipMatrix,
+            tool,
+            traceInputDTO);
+        
+        // Check the contents
+        assertEquals(1, traceContents.size());
+        MatrixMarkdown traceMarkdown = new MatrixMarkdown(assertInstanceOf(McpSchema.TextContent.class, traceContents.get(0)).text());
+        assertEquals("Wheel ←trace", related(traceMarkdown, noiseLevel));
+        assertEquals("1", traceMarkdown.item("Summary", "Relationships matching the criteria"));
     }
     
     @Test
     void retrieveRelationshipMatrix_ok_showsADependencyWithTwoRequirementStereotypesAsOneRelationship() throws Exception {
-        MatrixMarkdown markdown = matrix(axis(types("Requirement"), requirements), axis(types("Class")).withStereotypes("block"), MatrixDirection.BOTH, SATISFY, TRACE);
+        // Create input DTO
+        RelationshipMatrixDTO inputDTO = new RelationshipMatrixDTO(
+            new MatrixRowCriteriaDTO(List.of(requirements.getId()), true, List.of("Requirement"), List.of()),
+            new MatrixColumnCriteriaDTO(List.of(), true, List.of("Class"), List.of("block")),
+            List.of(SATISFY, TRACE),
+            MatrixDirection.BOTH,
+            MatrixShowElements.ALL,
+            false,
+            false,
+            false);
         
-        // Check output Markdown
+        // ----------------------------------------
+        // Call retrieveRelationshipMatrix()
+        // ----------------------------------------
+        List<McpSchema.Content> contents = TestSupport.instance().invokeToolMethodReturningContents(
+            retrieveRelationshipMatrix,
+            tool,
+            inputDTO);
+        
+        // Check the contents
+        assertEquals(1, contents.size());
+        MatrixMarkdown markdown = new MatrixMarkdown(assertInstanceOf(McpSchema.TextContent.class, contents.get(0)).text());
         assertEquals("Wheel ←satisfy+trace", related(markdown, noiseLevel));
         assertEquals("1", rowOf(markdown, "Rows", noiseLevel).get("Count"));
         assertEquals("4", markdown.item("Summary", "Relationships matching the criteria"));
@@ -553,86 +688,389 @@ public class RelationshipMatrixToolTest {
     
     @Test
     void retrieveRelationshipMatrix_ok_leavesTheRequirementRelationshipsOutOfTheDependencies() throws Exception {
-        Axis everything = axis(types());
+        // Create input DTO
+        RelationshipMatrixDTO elementsInputDTO = new RelationshipMatrixDTO(
+            new MatrixRowCriteriaDTO(List.of(), true, List.of(), List.of()),
+            new MatrixColumnCriteriaDTO(List.of(), true, List.of(), List.of()),
+            List.of(DEPENDENCY),
+            MatrixDirection.ROW_TO_COLUMN,
+            MatrixShowElements.ALL,
+            false,
+            false,
+            false);
         
-        MatrixMarkdown markdown = matrix(everything, everything, MatrixDirection.ROW_TO_COLUMN, DEPENDENCY);
+        // ----------------------------------------
+        // Call retrieveRelationshipMatrix()
+        // ----------------------------------------
+        List<McpSchema.Content> elementsContents = TestSupport.instance().invokeToolMethodReturningContents(
+            retrieveRelationshipMatrix,
+            tool,
+            elementsInputDTO);
         
-        // Check output Markdown
-        assertEquals("1", markdown.item("Summary", "Relationships matching the criteria"));
-        assertEquals("Logger →dependency", related(markdown, car));
+        // Check the contents
+        assertEquals(1, elementsContents.size());
+        MatrixMarkdown elementsMarkdown = new MatrixMarkdown(assertInstanceOf(McpSchema.TextContent.class, elementsContents.get(0)).text());
+        assertEquals("1", elementsMarkdown.item("Summary", "Relationships matching the criteria"));
+        assertEquals("Logger →dependency", related(elementsMarkdown, car));
         
+        // Create input DTO
+        RelationshipMatrixDTO packagesInputDTO = new RelationshipMatrixDTO(
+            new MatrixRowCriteriaDTO(List.of(), true, List.of("Package"), List.of()),
+            new MatrixColumnCriteriaDTO(List.of(), true, List.of("Package"), List.of()),
+            List.of(DEPENDENCY),
+            MatrixDirection.ROW_TO_COLUMN,
+            MatrixShowElements.ALL,
+            false,
+            false,
+            false);
+        
+        // ----------------------------------------
+        // Call retrieveRelationshipMatrix()
+        // ----------------------------------------
+        List<McpSchema.Content> packagesContents = TestSupport.instance().invokeToolMethodReturningContents(
+            retrieveRelationshipMatrix,
+            tool,
+            packagesInputDTO);
+        
+        // Check the contents
+        assertEquals(1, packagesContents.size());
+        MatrixMarkdown packagesMarkdown = new MatrixMarkdown(assertInstanceOf(McpSchema.TextContent.class, packagesContents.get(0)).text());
         // Between packages, which are rows and columns only when named
-        MatrixMarkdown packages = matrix(axis(types("Package")), axis(types("Package")), MatrixDirection.ROW_TO_COLUMN, DEPENDENCY);
-        assertEquals("Requirements →dependency", related(packages, design));
+        assertEquals("Requirements →dependency", related(packagesMarkdown, design));
     }
     
     @Test
     void retrieveRelationshipMatrix_ok_givesAnAssociationTheDirectionOfItsNavigableEnds() throws Exception {
-        Axis designClasses = axis(types("Class"), design);
-        Axis carOnly = axis(types(), car);
+        // Create input DTO
+        RelationshipMatrixDTO rowToColumnInputDTO = new RelationshipMatrixDTO(
+            new MatrixRowCriteriaDTO(List.of(car.getId()), true, List.of(), List.of()),
+            new MatrixColumnCriteriaDTO(List.of(design.getId()), true, List.of("Class"), List.of()),
+            List.of(ASSOCIATION),
+            MatrixDirection.ROW_TO_COLUMN,
+            MatrixShowElements.ALL,
+            false,
+            false,
+            false);
         
-        // Check output Markdown
-        assertEquals("BrakeSystem ↔association; Engine →association; Wheel —association", related(matrix(carOnly, designClasses, MatrixDirection.ROW_TO_COLUMN, ASSOCIATION), car));
-        assertEquals("BrakeSystem ↔association; Wheel —association", related(matrix(carOnly, designClasses, MatrixDirection.COLUMN_TO_ROW, ASSOCIATION), car));
-        assertEquals("BrakeSystem ↔association; Engine →association; Wheel —association", related(matrix(carOnly, designClasses, MatrixDirection.BOTH, ASSOCIATION), car));
+        // ----------------------------------------
+        // Call retrieveRelationshipMatrix()
+        // ----------------------------------------
+        List<McpSchema.Content> rowToColumnContents = TestSupport.instance().invokeToolMethodReturningContents(
+            retrieveRelationshipMatrix,
+            tool,
+            rowToColumnInputDTO);
         
+        // Check the contents
+        assertEquals(1, rowToColumnContents.size());
+        MatrixMarkdown rowToColumnMarkdown = new MatrixMarkdown(assertInstanceOf(McpSchema.TextContent.class, rowToColumnContents.get(0)).text());
+        assertEquals("BrakeSystem ↔association; Engine →association; Wheel —association", related(rowToColumnMarkdown, car));
+        
+        // Create input DTO
+        RelationshipMatrixDTO columnToRowInputDTO = new RelationshipMatrixDTO(
+            new MatrixRowCriteriaDTO(List.of(car.getId()), true, List.of(), List.of()),
+            new MatrixColumnCriteriaDTO(List.of(design.getId()), true, List.of("Class"), List.of()),
+            List.of(ASSOCIATION),
+            MatrixDirection.COLUMN_TO_ROW,
+            MatrixShowElements.ALL,
+            false,
+            false,
+            false);
+        
+        // ----------------------------------------
+        // Call retrieveRelationshipMatrix()
+        // ----------------------------------------
+        List<McpSchema.Content> columnToRowContents = TestSupport.instance().invokeToolMethodReturningContents(
+            retrieveRelationshipMatrix,
+            tool,
+            columnToRowInputDTO);
+        
+        // Check the contents
+        assertEquals(1, columnToRowContents.size());
+        MatrixMarkdown columnToRowMarkdown = new MatrixMarkdown(assertInstanceOf(McpSchema.TextContent.class, columnToRowContents.get(0)).text());
+        assertEquals("BrakeSystem ↔association; Wheel —association", related(columnToRowMarkdown, car));
+        
+        // Create input DTO
+        RelationshipMatrixDTO bothInputDTO = new RelationshipMatrixDTO(
+            new MatrixRowCriteriaDTO(List.of(car.getId()), true, List.of(), List.of()),
+            new MatrixColumnCriteriaDTO(List.of(design.getId()), true, List.of("Class"), List.of()),
+            List.of(ASSOCIATION),
+            MatrixDirection.BOTH,
+            MatrixShowElements.ALL,
+            false,
+            false,
+            false);
+        
+        // ----------------------------------------
+        // Call retrieveRelationshipMatrix()
+        // ----------------------------------------
+        List<McpSchema.Content> bothContents = TestSupport.instance().invokeToolMethodReturningContents(
+            retrieveRelationshipMatrix,
+            tool,
+            bothInputDTO);
+        
+        // Check the contents
+        assertEquals(1, bothContents.size());
+        MatrixMarkdown bothMarkdown = new MatrixMarkdown(assertInstanceOf(McpSchema.TextContent.class, bothContents.get(0)).text());
+        assertEquals("BrakeSystem ↔association; Engine →association; Wheel —association", related(bothMarkdown, car));
+        
+        // Create input DTO
+        RelationshipMatrixDTO engineInputDTO = new RelationshipMatrixDTO(
+            new MatrixRowCriteriaDTO(List.of(engine.getId()), true, List.of(), List.of()),
+            new MatrixColumnCriteriaDTO(List.of(design.getId()), true, List.of("Class"), List.of()),
+            List.of(ASSOCIATION),
+            MatrixDirection.COLUMN_TO_ROW,
+            MatrixShowElements.ALL,
+            false,
+            false,
+            false);
+        
+        // ----------------------------------------
+        // Call retrieveRelationshipMatrix()
+        // ----------------------------------------
+        List<McpSchema.Content> engineContents = TestSupport.instance().invokeToolMethodReturningContents(
+            retrieveRelationshipMatrix,
+            tool,
+            engineInputDTO);
+        
+        // Check the contents
+        assertEquals(1, engineContents.size());
+        MatrixMarkdown engineMarkdown = new MatrixMarkdown(assertInstanceOf(McpSchema.TextContent.class, engineContents.get(0)).text());
         // From the other end, with the association of Engine to itself
-        assertEquals("Car ←association; Engine —association", related(matrix(axis(types(), engine), designClasses, MatrixDirection.COLUMN_TO_ROW, ASSOCIATION), engine));
+        assertEquals("Car ←association; Engine —association", related(engineMarkdown, engine));
     }
     
     @Test
     void retrieveRelationshipMatrix_ok_directsAggregationAndCompositionFromTheWholeToThePart() throws Exception {
-        Axis designClasses = axis(types("Class"), design);
+        // Create input DTO
+        RelationshipMatrixDTO aggregationAndCompositionInputDTO = new RelationshipMatrixDTO(
+            new MatrixRowCriteriaDTO(List.of(caliper.getId()), true, List.of(), List.of()),
+            new MatrixColumnCriteriaDTO(List.of(design.getId()), true, List.of("Class"), List.of()),
+            List.of(AGGREGATION, COMPOSITION),
+            MatrixDirection.BOTH,
+            MatrixShowElements.ALL,
+            false,
+            false,
+            false);
         
-        MatrixMarkdown markdown = matrix(axis(types(), caliper), designClasses, MatrixDirection.BOTH, AGGREGATION, COMPOSITION);
+        // ----------------------------------------
+        // Call retrieveRelationshipMatrix()
+        // ----------------------------------------
+        List<McpSchema.Content> aggregationAndCompositionContents = TestSupport.instance().invokeToolMethodReturningContents(
+            retrieveRelationshipMatrix,
+            tool,
+            aggregationAndCompositionInputDTO);
         
-        // Check output Markdown
-        assertEquals("BrakeSystem ←composition; Pad →aggregation", related(markdown, caliper));
+        // Check the contents
+        assertEquals(1, aggregationAndCompositionContents.size());
+        MatrixMarkdown aggregationAndCompositionMarkdown = new MatrixMarkdown(assertInstanceOf(McpSchema.TextContent.class, aggregationAndCompositionContents.get(0)).text());
+        assertEquals("BrakeSystem ←composition; Pad →aggregation", related(aggregationAndCompositionMarkdown, caliper));
         
-        assertEquals("Caliper →composition", related(matrix(axis(types(), brakeSystem), designClasses, MatrixDirection.ROW_TO_COLUMN, COMPOSITION), brakeSystem));
+        // Create input DTO
+        RelationshipMatrixDTO compositionInputDTO = new RelationshipMatrixDTO(
+            new MatrixRowCriteriaDTO(List.of(brakeSystem.getId()), true, List.of(), List.of()),
+            new MatrixColumnCriteriaDTO(List.of(design.getId()), true, List.of("Class"), List.of()),
+            List.of(COMPOSITION),
+            MatrixDirection.ROW_TO_COLUMN,
+            MatrixShowElements.ALL,
+            false,
+            false,
+            false);
         
+        // ----------------------------------------
+        // Call retrieveRelationshipMatrix()
+        // ----------------------------------------
+        List<McpSchema.Content> compositionContents = TestSupport.instance().invokeToolMethodReturningContents(
+            retrieveRelationshipMatrix,
+            tool,
+            compositionInputDTO);
+        
+        // Check the contents
+        assertEquals(1, compositionContents.size());
+        MatrixMarkdown compositionMarkdown = new MatrixMarkdown(assertInstanceOf(McpSchema.TextContent.class, compositionContents.get(0)).text());
+        assertEquals("Caliper →composition", related(compositionMarkdown, brakeSystem));
+        
+        // Create input DTO
+        RelationshipMatrixDTO associationInputDTO = new RelationshipMatrixDTO(
+            new MatrixRowCriteriaDTO(List.of(caliper.getId()), true, List.of(), List.of()),
+            new MatrixColumnCriteriaDTO(List.of(design.getId()), true, List.of("Class"), List.of()),
+            List.of(ASSOCIATION),
+            MatrixDirection.BOTH,
+            MatrixShowElements.ALL,
+            false,
+            false,
+            false);
+        
+        // ----------------------------------------
+        // Call retrieveRelationshipMatrix()
+        // ----------------------------------------
+        List<McpSchema.Content> associationContents = TestSupport.instance().invokeToolMethodReturningContents(
+            retrieveRelationshipMatrix,
+            tool,
+            associationInputDTO);
+        
+        // Check the contents
+        assertEquals(1, associationContents.size());
+        MatrixMarkdown associationMarkdown = new MatrixMarkdown(assertInstanceOf(McpSchema.TextContent.class, associationContents.get(0)).text());
         // They are not plain associations
-        assertEquals("0", matrix(axis(types(), caliper), designClasses, MatrixDirection.BOTH, ASSOCIATION).item("Summary", "Relationships matching the criteria"));
+        assertEquals("0", associationMarkdown.item("Summary", "Relationships matching the criteria"));
     }
     
     @Test
     void retrieveRelationshipMatrix_ok_directsTheOtherKindsFromTheElementThatHasThem() throws Exception {
-        Axis designClasses = axis(types("Class"), design);
-        MatrixMarkdown classes = matrix(designClasses, designClasses, MatrixDirection.ROW_TO_COLUMN, GENERALIZATION, REALIZATION, USAGE);
+        // Create input DTO
+        RelationshipMatrixDTO classInputDTO = new RelationshipMatrixDTO(
+            new MatrixRowCriteriaDTO(List.of(design.getId()), true, List.of("Class"), List.of()),
+            new MatrixColumnCriteriaDTO(List.of(design.getId()), true, List.of("Class"), List.of()),
+            List.of(GENERALIZATION, REALIZATION, USAGE),
+            MatrixDirection.ROW_TO_COLUMN,
+            MatrixShowElements.ALL,
+            false,
+            false,
+            false);
         
-        // Check output Markdown
-        assertEquals("Sensor →usage; Vehicle →generalization", related(classes, car));
-        assertEquals("Braking →realization", related(classes, brakeSystem));
-        assertEquals("3", classes.item("Summary", "Relationships matching the criteria"));
+        // ----------------------------------------
+        // Call retrieveRelationshipMatrix()
+        // ----------------------------------------
+        List<McpSchema.Content> classContents = TestSupport.instance().invokeToolMethodReturningContents(
+            retrieveRelationshipMatrix,
+            tool,
+            classInputDTO);
         
-        Axis allUseCases = axis(types("UseCase"), useCases);
-        MatrixMarkdown useCaseMatrix = matrix(allUseCases, allUseCases, MatrixDirection.ROW_TO_COLUMN, INCLUDE, EXTEND);
-        assertEquals("Brake →include", related(useCaseMatrix, drive));
-        assertEquals("Drive →extend", related(useCaseMatrix, park));
-        assertEquals("", related(useCaseMatrix, brake));
+        // Check the contents
+        assertEquals(1, classContents.size());
+        MatrixMarkdown classMarkdown = new MatrixMarkdown(assertInstanceOf(McpSchema.TextContent.class, classContents.get(0)).text());
+        assertEquals("Sensor →usage; Vehicle →generalization", related(classMarkdown, car));
+        assertEquals("Braking →realization", related(classMarkdown, brakeSystem));
+        assertEquals("3", classMarkdown.item("Summary", "Relationships matching the criteria"));
+        
+        // Create input DTO
+        RelationshipMatrixDTO useCaseInputDTO = new RelationshipMatrixDTO(
+            new MatrixRowCriteriaDTO(List.of(useCases.getId()), true, List.of("UseCase"), List.of()),
+            new MatrixColumnCriteriaDTO(List.of(useCases.getId()), true, List.of("UseCase"), List.of()),
+            List.of(INCLUDE, EXTEND),
+            MatrixDirection.ROW_TO_COLUMN,
+            MatrixShowElements.ALL,
+            false,
+            false,
+            false);
+        
+        // ----------------------------------------
+        // Call retrieveRelationshipMatrix()
+        // ----------------------------------------
+        List<McpSchema.Content> useCaseContents = TestSupport.instance().invokeToolMethodReturningContents(
+            retrieveRelationshipMatrix,
+            tool,
+            useCaseInputDTO);
+        
+        // Check the contents
+        assertEquals(1, useCaseContents.size());
+        MatrixMarkdown useCaseMarkdown = new MatrixMarkdown(assertInstanceOf(McpSchema.TextContent.class, useCaseContents.get(0)).text());
+        assertEquals("Brake →include", related(useCaseMarkdown, drive));
+        assertEquals("Drive →extend", related(useCaseMarkdown, park));
+        assertEquals("", related(useCaseMarkdown, brake));
     }
     
     @Test
     void retrieveRelationshipMatrix_ok_showsTheContainmentOfAPackageAndOfANestedElement() throws Exception {
-        MatrixMarkdown packages = matrix(axis(types("Package")), axis(types("Requirement"), requirements), MatrixDirection.ROW_TO_COLUMN, CONTAINMENT);
+        // Create input DTO
+        RelationshipMatrixDTO packageInputDTO = new RelationshipMatrixDTO(
+            new MatrixRowCriteriaDTO(List.of(), true, List.of("Package"), List.of()),
+            new MatrixColumnCriteriaDTO(List.of(requirements.getId()), true, List.of("Requirement"), List.of()),
+            List.of(CONTAINMENT),
+            MatrixDirection.ROW_TO_COLUMN,
+            MatrixShowElements.ALL,
+            false,
+            false,
+            false);
         
-        // Check output Markdown
-        assertEquals("Noise level →containment; Output power →containment; Stopping distance →containment; Weight →containment", related(packages, requirements));
-        assertEquals("Legacy limit →containment", related(packages, legacy));
-        assertEquals("5", packages.item("Summary", "Relationships matching the criteria"));
+        // ----------------------------------------
+        // Call retrieveRelationshipMatrix()
+        // ----------------------------------------
+        List<McpSchema.Content> packageContents = TestSupport.instance().invokeToolMethodReturningContents(
+            retrieveRelationshipMatrix,
+            tool,
+            packageInputDTO);
         
-        Axis allRequirements = axis(types("Requirement"), requirements);
-        assertEquals("Wet road →containment", related(matrix(allRequirements, allRequirements, MatrixDirection.ROW_TO_COLUMN, CONTAINMENT), stoppingDistance));
+        // Check the contents
+        assertEquals(1, packageContents.size());
+        MatrixMarkdown packageMarkdown = new MatrixMarkdown(assertInstanceOf(McpSchema.TextContent.class, packageContents.get(0)).text());
+        assertEquals("Noise level →containment; Output power →containment; Stopping distance →containment; Weight →containment", related(packageMarkdown, requirements));
+        assertEquals("Legacy limit →containment", related(packageMarkdown, legacy));
+        assertEquals("5", packageMarkdown.item("Summary", "Relationships matching the criteria"));
         
-        Axis allTestCases = axis(types("TestCase"), tests);
-        assertEquals("Wet brake test →containment", related(matrix(allTestCases, allTestCases, MatrixDirection.ROW_TO_COLUMN, CONTAINMENT), brakeTest));
+        // Create input DTO
+        RelationshipMatrixDTO requirementInputDTO = new RelationshipMatrixDTO(
+            new MatrixRowCriteriaDTO(List.of(requirements.getId()), true, List.of("Requirement"), List.of()),
+            new MatrixColumnCriteriaDTO(List.of(requirements.getId()), true, List.of("Requirement"), List.of()),
+            List.of(CONTAINMENT),
+            MatrixDirection.ROW_TO_COLUMN,
+            MatrixShowElements.ALL,
+            false,
+            false,
+            false);
+        
+        // ----------------------------------------
+        // Call retrieveRelationshipMatrix()
+        // ----------------------------------------
+        List<McpSchema.Content> requirementContents = TestSupport.instance().invokeToolMethodReturningContents(
+            retrieveRelationshipMatrix,
+            tool,
+            requirementInputDTO);
+        
+        // Check the contents
+        assertEquals(1, requirementContents.size());
+        MatrixMarkdown requirementMarkdown = new MatrixMarkdown(assertInstanceOf(McpSchema.TextContent.class, requirementContents.get(0)).text());
+        assertEquals("Wet road →containment", related(requirementMarkdown, stoppingDistance));
+        
+        // Create input DTO
+        RelationshipMatrixDTO testCaseInputDTO = new RelationshipMatrixDTO(
+            new MatrixRowCriteriaDTO(List.of(tests.getId()), true, List.of("TestCase"), List.of()),
+            new MatrixColumnCriteriaDTO(List.of(tests.getId()), true, List.of("TestCase"), List.of()),
+            List.of(CONTAINMENT),
+            MatrixDirection.ROW_TO_COLUMN,
+            MatrixShowElements.ALL,
+            false,
+            false,
+            false);
+        
+        // ----------------------------------------
+        // Call retrieveRelationshipMatrix()
+        // ----------------------------------------
+        List<McpSchema.Content> testCaseContents = TestSupport.instance().invokeToolMethodReturningContents(
+            retrieveRelationshipMatrix,
+            tool,
+            testCaseInputDTO);
+        
+        // Check the contents
+        assertEquals(1, testCaseContents.size());
+        MatrixMarkdown testCaseMarkdown = new MatrixMarkdown(assertInstanceOf(McpSchema.TextContent.class, testCaseContents.get(0)).text());
+        assertEquals("Wet brake test →containment", related(testCaseMarkdown, brakeTest));
     }
     
     @Test
     void retrieveRelationshipMatrix_ok_listsAContainmentOnceWithoutAnId() throws Exception {
-        MatrixMarkdown markdown = matrix(axis(types("Package")), axis(types("Requirement"), requirements), List.of(CONTAINMENT), MatrixDirection.BOTH, MatrixShowElements.ALL, true);
+        // Create input DTO
+        RelationshipMatrixDTO inputDTO = new RelationshipMatrixDTO(
+            new MatrixRowCriteriaDTO(List.of(), true, List.of("Package"), List.of()),
+            new MatrixColumnCriteriaDTO(List.of(requirements.getId()), true, List.of("Requirement"), List.of()),
+            List.of(CONTAINMENT),
+            MatrixDirection.BOTH,
+            MatrixShowElements.ALL,
+            false,
+            false,
+            true);
         
-        // Check output Markdown
+        // ----------------------------------------
+        // Call retrieveRelationshipMatrix()
+        // ----------------------------------------
+        List<McpSchema.Content> contents = TestSupport.instance().invokeToolMethodReturningContents(
+            retrieveRelationshipMatrix,
+            tool,
+            inputDTO);
+        
+        // Check the contents
+        assertEquals(1, contents.size());
+        MatrixMarkdown markdown = new MatrixMarkdown(assertInstanceOf(McpSchema.TextContent.class, contents.get(0)).text());
         List<String> relationships = markdown.section("Relationships");
         assertEquals(2 + 5, relationships.size(), String.join("\n", relationships));
         for (String line : relationships.subList(2, relationships.size())) {
@@ -642,9 +1080,28 @@ public class RelationshipMatrixToolTest {
     
     @Test
     void retrieveRelationshipMatrix_ok_listsEachRelationshipWithItsId() throws Exception {
-        MatrixMarkdown markdown = matrix(axis(types("Requirement"), requirements), axis(types("Class")).withStereotypes("block"), List.of(SATISFY), MatrixDirection.BOTH, MatrixShowElements.ALL, true);
+        // Create input DTO
+        RelationshipMatrixDTO inputDTO = new RelationshipMatrixDTO(
+            new MatrixRowCriteriaDTO(List.of(requirements.getId()), true, List.of("Requirement"), List.of()),
+            new MatrixColumnCriteriaDTO(List.of(), true, List.of("Class"), List.of("block")),
+            List.of(SATISFY),
+            MatrixDirection.BOTH,
+            MatrixShowElements.ALL,
+            false,
+            false,
+            true);
         
-        // Check output Markdown
+        // ----------------------------------------
+        // Call retrieveRelationshipMatrix()
+        // ----------------------------------------
+        List<McpSchema.Content> contents = TestSupport.instance().invokeToolMethodReturningContents(
+            retrieveRelationshipMatrix,
+            tool,
+            inputDTO);
+        
+        // Check the contents
+        assertEquals(1, contents.size());
+        MatrixMarkdown markdown = new MatrixMarkdown(assertInstanceOf(McpSchema.TextContent.class, contents.get(0)).text());
         List<String> relationships = markdown.section("Relationships");
         assertEquals(2 + 4, relationships.size(), String.join("\n", relationships));
         assertTrue(relationships.stream().anyMatch(line -> line.endsWith("| ←satisfy | | " + satisfyStoppingDistance.getId() + " |")), String.join("\n", relationships));
@@ -652,11 +1109,28 @@ public class RelationshipMatrixToolTest {
     
     @Test
     void retrieveRelationshipMatrix_ok_placesARelationshipBetweenElementsThatAreRowsAndColumnsInTwoCells() throws Exception {
-        Axis allRequirements = axis(types("Requirement"), requirements);
+        // Create input DTO
+        RelationshipMatrixDTO inputDTO = new RelationshipMatrixDTO(
+            new MatrixRowCriteriaDTO(List.of(requirements.getId()), true, List.of("Requirement"), List.of()),
+            new MatrixColumnCriteriaDTO(List.of(requirements.getId()), true, List.of("Requirement"), List.of()),
+            List.of(DERIVE_REQT),
+            MatrixDirection.BOTH,
+            MatrixShowElements.ALL,
+            false,
+            false,
+            false);
         
-        MatrixMarkdown markdown = matrix(allRequirements, allRequirements, MatrixDirection.BOTH, DERIVE_REQT);
+        // ----------------------------------------
+        // Call retrieveRelationshipMatrix()
+        // ----------------------------------------
+        List<McpSchema.Content> contents = TestSupport.instance().invokeToolMethodReturningContents(
+            retrieveRelationshipMatrix,
+            tool,
+            inputDTO);
         
-        // Check output Markdown
+        // Check the contents
+        assertEquals(1, contents.size());
+        MatrixMarkdown markdown = new MatrixMarkdown(assertInstanceOf(McpSchema.TextContent.class, contents.get(0)).text());
         assertEquals("Stopping distance →derive_reqt", related(markdown, wetRoad));
         assertEquals("Wet road ←derive_reqt", related(markdown, stoppingDistance));
         assertEquals("1", markdown.item("Summary", "Relationships matching the criteria"));
@@ -664,12 +1138,29 @@ public class RelationshipMatrixToolTest {
     
     @Test
     void retrieveRelationshipMatrix_ok_placesTheAssociationOfAnElementWithItselfOnceWithoutADirection() throws Exception {
-        Axis engineOnly = axis(types(), engine);
-        
         for (MatrixDirection direction : MatrixDirection.values()) {
-            MatrixMarkdown markdown = matrix(engineOnly, engineOnly, direction, ASSOCIATION);
+            // Create input DTO
+            RelationshipMatrixDTO inputDTO = new RelationshipMatrixDTO(
+                new MatrixRowCriteriaDTO(List.of(engine.getId()), true, List.of(), List.of()),
+                new MatrixColumnCriteriaDTO(List.of(engine.getId()), true, List.of(), List.of()),
+                List.of(ASSOCIATION),
+                direction,
+                MatrixShowElements.ALL,
+                false,
+                false,
+                false);
             
-            // Check output Markdown
+            // ----------------------------------------
+            // Call retrieveRelationshipMatrix()
+            // ----------------------------------------
+            List<McpSchema.Content> contents = TestSupport.instance().invokeToolMethodReturningContents(
+                retrieveRelationshipMatrix,
+                tool,
+                inputDTO);
+            
+            // Check the contents
+            assertEquals(1, contents.size());
+            MatrixMarkdown markdown = new MatrixMarkdown(assertInstanceOf(McpSchema.TextContent.class, contents.get(0)).text());
             assertEquals("Engine —association", related(markdown, engine), direction.label());
             assertEquals("1", rowOf(markdown, "Rows", engine).get("Count"), direction.label());
             assertEquals("1", markdown.item("Summary", "Relationships matching the criteria"), direction.label());
@@ -678,65 +1169,361 @@ public class RelationshipMatrixToolTest {
     
     @Test
     void retrieveRelationshipMatrix_ok_takesWhatAPackageOwnsAndWithNestedElementsWhatLiesDeeper() throws Exception {
-        Axis owned = axis(types("Requirement"), requirements).withoutNestedElements();
+        // Create input DTO
+        RelationshipMatrixDTO ownedInputDTO = new RelationshipMatrixDTO(
+            new MatrixRowCriteriaDTO(List.of(requirements.getId()), false, List.of("Requirement"), List.of()),
+            new MatrixColumnCriteriaDTO(List.of(), true, List.of(), List.of()),
+            List.of(SATISFY),
+            MatrixDirection.BOTH,
+            MatrixShowElements.ALL,
+            false,
+            false,
+            false);
         
-        // Check output Markdown
-        assertEquals(List.of("Noise level", "Output power", "Stopping distance", "Weight"), rowNames(owned));
+        // ----------------------------------------
+        // Call retrieveRelationshipMatrix()
+        // ----------------------------------------
+        List<McpSchema.Content> ownedContents = TestSupport.instance().invokeToolMethodReturningContents(
+            retrieveRelationshipMatrix,
+            tool,
+            ownedInputDTO);
         
-        Axis nested = axis(types("Requirement"), requirements);
-        assertEquals(List.of("Legacy limit", "Noise level", "Output power", "Stopping distance", "Wet road", "Weight"), rowNames(nested));
+        // Check the contents
+        assertEquals(1, ownedContents.size());
+        MatrixMarkdown ownedMarkdown = new MatrixMarkdown(assertInstanceOf(McpSchema.TextContent.class, ownedContents.get(0)).text());
+        assertEquals(List.of("Noise level", "Output power", "Stopping distance", "Weight"), names(ownedMarkdown, "Rows"));
+        
+        // Create input DTO
+        RelationshipMatrixDTO nestedInputDTO = new RelationshipMatrixDTO(
+            new MatrixRowCriteriaDTO(List.of(requirements.getId()), true, List.of("Requirement"), List.of()),
+            new MatrixColumnCriteriaDTO(List.of(), true, List.of(), List.of()),
+            List.of(SATISFY),
+            MatrixDirection.BOTH,
+            MatrixShowElements.ALL,
+            false,
+            false,
+            false);
+        
+        // ----------------------------------------
+        // Call retrieveRelationshipMatrix()
+        // ----------------------------------------
+        List<McpSchema.Content> nestedContents = TestSupport.instance().invokeToolMethodReturningContents(
+            retrieveRelationshipMatrix,
+            tool,
+            nestedInputDTO);
+        
+        // Check the contents
+        assertEquals(1, nestedContents.size());
+        MatrixMarkdown nestedMarkdown = new MatrixMarkdown(assertInstanceOf(McpSchema.TextContent.class, nestedContents.get(0)).text());
+        assertEquals(List.of("Legacy limit", "Noise level", "Output power", "Stopping distance", "Wet road", "Weight"), names(nestedMarkdown, "Rows"));
     }
     
     @Test
     void retrieveRelationshipMatrix_ok_takesAnElementAndWithNestedElementsWhatIsNestedUnderIt() throws Exception {
-        // Check output Markdown
-        assertEquals(List.of("Stopping distance"), rowNames(axis(types(), stoppingDistance).withoutNestedElements()));
-        assertEquals(List.of("Stopping distance", "Wet road"), rowNames(axis(types(), stoppingDistance)));
-        assertEquals(List.of("Brake test", "Wet brake test"), rowNames(axis(types(), brakeTest)));
+        // Create input DTO
+        RelationshipMatrixDTO elementInputDTO = new RelationshipMatrixDTO(
+            new MatrixRowCriteriaDTO(List.of(stoppingDistance.getId()), false, List.of(), List.of()),
+            new MatrixColumnCriteriaDTO(List.of(), true, List.of(), List.of()),
+            List.of(SATISFY),
+            MatrixDirection.BOTH,
+            MatrixShowElements.ALL,
+            false,
+            false,
+            false);
+        
+        // ----------------------------------------
+        // Call retrieveRelationshipMatrix()
+        // ----------------------------------------
+        List<McpSchema.Content> elementContents = TestSupport.instance().invokeToolMethodReturningContents(
+            retrieveRelationshipMatrix,
+            tool,
+            elementInputDTO);
+        
+        // Check the contents
+        assertEquals(1, elementContents.size());
+        MatrixMarkdown elementMarkdown = new MatrixMarkdown(assertInstanceOf(McpSchema.TextContent.class, elementContents.get(0)).text());
+        assertEquals(List.of("Stopping distance"), names(elementMarkdown, "Rows"));
+        
+        // Create input DTO
+        RelationshipMatrixDTO nestedInputDTO = new RelationshipMatrixDTO(
+            new MatrixRowCriteriaDTO(List.of(stoppingDistance.getId()), true, List.of(), List.of()),
+            new MatrixColumnCriteriaDTO(List.of(), true, List.of(), List.of()),
+            List.of(SATISFY),
+            MatrixDirection.BOTH,
+            MatrixShowElements.ALL,
+            false,
+            false,
+            false);
+        
+        // ----------------------------------------
+        // Call retrieveRelationshipMatrix()
+        // ----------------------------------------
+        List<McpSchema.Content> nestedContents = TestSupport.instance().invokeToolMethodReturningContents(
+            retrieveRelationshipMatrix,
+            tool,
+            nestedInputDTO);
+        
+        // Check the contents
+        assertEquals(1, nestedContents.size());
+        MatrixMarkdown nestedMarkdown = new MatrixMarkdown(assertInstanceOf(McpSchema.TextContent.class, nestedContents.get(0)).text());
+        assertEquals(List.of("Stopping distance", "Wet road"), names(nestedMarkdown, "Rows"));
+        
+        // Create input DTO
+        RelationshipMatrixDTO testCaseInputDTO = new RelationshipMatrixDTO(
+            new MatrixRowCriteriaDTO(List.of(brakeTest.getId()), true, List.of(), List.of()),
+            new MatrixColumnCriteriaDTO(List.of(), true, List.of(), List.of()),
+            List.of(SATISFY),
+            MatrixDirection.BOTH,
+            MatrixShowElements.ALL,
+            false,
+            false,
+            false);
+        
+        // ----------------------------------------
+        // Call retrieveRelationshipMatrix()
+        // ----------------------------------------
+        List<McpSchema.Content> testCaseContents = TestSupport.instance().invokeToolMethodReturningContents(
+            retrieveRelationshipMatrix,
+            tool,
+            testCaseInputDTO);
+        
+        // Check the contents
+        assertEquals(1, testCaseContents.size());
+        MatrixMarkdown testCaseMarkdown = new MatrixMarkdown(assertInstanceOf(McpSchema.TextContent.class, testCaseContents.get(0)).text());
+        assertEquals(List.of("Brake test", "Wet brake test"), names(testCaseMarkdown, "Rows"));
     }
     
     @Test
     void retrieveRelationshipMatrix_ok_takesTheElementsDrawnOnADiagram() throws Exception {
-        // Check output Markdown
-        assertEquals(List.of("BrakeSystem", "Caliper"), rowNames(axis(types(), brakeOverview)));
-        assertEquals(List.of("BrakeSystem", "Caliper"), rowNames(axis(types(), brakeOverview).withoutNestedElements()), "includeNestedElements does nothing for a diagram");
-        assertEquals(List.of("Stopping distance", "Wet road"), rowNames(axis(types(), brakingRequirements)));
+        // Create input DTO
+        RelationshipMatrixDTO classDiagramInputDTO = new RelationshipMatrixDTO(
+            new MatrixRowCriteriaDTO(List.of(brakeOverview.getId()), true, List.of(), List.of()),
+            new MatrixColumnCriteriaDTO(List.of(), true, List.of(), List.of()),
+            List.of(SATISFY),
+            MatrixDirection.BOTH,
+            MatrixShowElements.ALL,
+            false,
+            false,
+            false);
         
-        MatrixMarkdown markdown = matrix(axis(types(), brakeOverview), axis(types()), MatrixDirection.BOTH, SATISFY);
-        String rowCriteria = markdown.item("Criteria", "Rows");
+        // ----------------------------------------
+        // Call retrieveRelationshipMatrix()
+        // ----------------------------------------
+        List<McpSchema.Content> classDiagramContents = TestSupport.instance().invokeToolMethodReturningContents(
+            retrieveRelationshipMatrix,
+            tool,
+            classDiagramInputDTO);
+        
+        // Check the contents
+        assertEquals(1, classDiagramContents.size());
+        MatrixMarkdown classDiagramMarkdown = new MatrixMarkdown(assertInstanceOf(McpSchema.TextContent.class, classDiagramContents.get(0)).text());
+        assertEquals(List.of("BrakeSystem", "Caliper"), names(classDiagramMarkdown, "Rows"));
+        String rowCriteria = classDiagramMarkdown.item("Criteria", "Rows");
         for (AstahElementType type : MatrixElementCollector.DEFAULT_TYPES) {
             assertTrue(rowCriteria.contains(type.typeName), rowCriteria);
         }
         assertTrue(rowCriteria.contains("\"Design.Brake overview\""), rowCriteria);
         assertEquals(List.of(2), numbersIn(rowCriteria));
+        
+        // Create input DTO
+        RelationshipMatrixDTO withoutNestedElementsInputDTO = new RelationshipMatrixDTO(
+            new MatrixRowCriteriaDTO(List.of(brakeOverview.getId()), false, List.of(), List.of()),
+            new MatrixColumnCriteriaDTO(List.of(), true, List.of(), List.of()),
+            List.of(SATISFY),
+            MatrixDirection.BOTH,
+            MatrixShowElements.ALL,
+            false,
+            false,
+            false);
+        
+        // ----------------------------------------
+        // Call retrieveRelationshipMatrix()
+        // ----------------------------------------
+        List<McpSchema.Content> withoutNestedElementsContents = TestSupport.instance().invokeToolMethodReturningContents(
+            retrieveRelationshipMatrix,
+            tool,
+            withoutNestedElementsInputDTO);
+        
+        // Check the contents
+        assertEquals(1, withoutNestedElementsContents.size());
+        MatrixMarkdown withoutNestedElementsMarkdown = new MatrixMarkdown(assertInstanceOf(McpSchema.TextContent.class, withoutNestedElementsContents.get(0)).text());
+        assertEquals(List.of("BrakeSystem", "Caliper"), names(withoutNestedElementsMarkdown, "Rows"), "includeNestedElements does nothing for a diagram");
+        
+        // Create input DTO
+        RelationshipMatrixDTO requirementDiagramInputDTO = new RelationshipMatrixDTO(
+            new MatrixRowCriteriaDTO(List.of(brakingRequirements.getId()), true, List.of(), List.of()),
+            new MatrixColumnCriteriaDTO(List.of(), true, List.of(), List.of()),
+            List.of(SATISFY),
+            MatrixDirection.BOTH,
+            MatrixShowElements.ALL,
+            false,
+            false,
+            false);
+        
+        // ----------------------------------------
+        // Call retrieveRelationshipMatrix()
+        // ----------------------------------------
+        List<McpSchema.Content> requirementDiagramContents = TestSupport.instance().invokeToolMethodReturningContents(
+            retrieveRelationshipMatrix,
+            tool,
+            requirementDiagramInputDTO);
+        
+        // Check the contents
+        assertEquals(1, requirementDiagramContents.size());
+        MatrixMarkdown requirementDiagramMarkdown = new MatrixMarkdown(assertInstanceOf(McpSchema.TextContent.class, requirementDiagramContents.get(0)).text());
+        assertEquals(List.of("Stopping distance", "Wet road"), names(requirementDiagramMarkdown, "Rows"));
     }
     
     @Test
     void retrieveRelationshipMatrix_ok_takesNoClassOfALifelineOrOfAPart() throws Exception {
-        MatrixMarkdown sequence = matrix(axis(types(), brakingSequence), axis(types()), MatrixDirection.BOTH, SATISFY);
+        // Create input DTO
+        RelationshipMatrixDTO sequenceDiagramInputDTO = new RelationshipMatrixDTO(
+            new MatrixRowCriteriaDTO(List.of(brakingSequence.getId()), true, List.of(), List.of()),
+            new MatrixColumnCriteriaDTO(List.of(), true, List.of(), List.of()),
+            List.of(SATISFY),
+            MatrixDirection.BOTH,
+            MatrixShowElements.ALL,
+            false,
+            false,
+            false);
         
-        // Check output Markdown
-        assertEquals("No element matched the row criteria.", sequence.line("Rows"));
+        // ----------------------------------------
+        // Call retrieveRelationshipMatrix()
+        // ----------------------------------------
+        List<McpSchema.Content> sequenceDiagramContents = TestSupport.instance().invokeToolMethodReturningContents(
+            retrieveRelationshipMatrix,
+            tool,
+            sequenceDiagramInputDTO);
         
-        assertEquals(List.of("BrakeSystem"), rowNames(axis(types(), brakeStructure)), "the structured class is drawn as itself, its part is not");
+        // Check the contents
+        assertEquals(1, sequenceDiagramContents.size());
+        MatrixMarkdown sequenceDiagramMarkdown = new MatrixMarkdown(assertInstanceOf(McpSchema.TextContent.class, sequenceDiagramContents.get(0)).text());
+        assertEquals("No element matched the row criteria.", sequenceDiagramMarkdown.line("Rows"));
+        
+        // Create input DTO
+        RelationshipMatrixDTO compositeStructureDiagramInputDTO = new RelationshipMatrixDTO(
+            new MatrixRowCriteriaDTO(List.of(brakeStructure.getId()), true, List.of(), List.of()),
+            new MatrixColumnCriteriaDTO(List.of(), true, List.of(), List.of()),
+            List.of(SATISFY),
+            MatrixDirection.BOTH,
+            MatrixShowElements.ALL,
+            false,
+            false,
+            false);
+        
+        // ----------------------------------------
+        // Call retrieveRelationshipMatrix()
+        // ----------------------------------------
+        List<McpSchema.Content> compositeStructureDiagramContents = TestSupport.instance().invokeToolMethodReturningContents(
+            retrieveRelationshipMatrix,
+            tool,
+            compositeStructureDiagramInputDTO);
+        
+        // Check the contents
+        assertEquals(1, compositeStructureDiagramContents.size());
+        MatrixMarkdown compositeStructureDiagramMarkdown = new MatrixMarkdown(assertInstanceOf(McpSchema.TextContent.class, compositeStructureDiagramContents.get(0)).text());
+        assertEquals(List.of("BrakeSystem"), names(compositeStructureDiagramMarkdown, "Rows"), "the structured class is drawn as itself, its part is not");
     }
     
     @Test
     void retrieveRelationshipMatrix_ok_combinesScopesAndTakesASubsystemAsAPackage() throws Exception {
-        Axis combined = axis(types(), tests, brakingRequirements).withoutNestedElements();
+        // Create input DTO
+        RelationshipMatrixDTO combinedInputDTO = new RelationshipMatrixDTO(
+            new MatrixRowCriteriaDTO(List.of(tests.getId(), brakingRequirements.getId()), false, List.of(), List.of()),
+            new MatrixColumnCriteriaDTO(List.of(), true, List.of(), List.of()),
+            List.of(SATISFY),
+            MatrixDirection.BOTH,
+            MatrixShowElements.ALL,
+            false,
+            false,
+            false);
         
-        // Check output Markdown
-        assertEquals(List.of("Stopping distance", "Wet road", "Brake test"), rowNames(combined));
+        // ----------------------------------------
+        // Call retrieveRelationshipMatrix()
+        // ----------------------------------------
+        List<McpSchema.Content> combinedContents = TestSupport.instance().invokeToolMethodReturningContents(
+            retrieveRelationshipMatrix,
+            tool,
+            combinedInputDTO);
         
-        assertEquals(List.of("Frame"), rowNames(axis(types(), chassis)));
-        assertEquals(List.of("Legacy limit", "Noise level", "Output power", "Stopping distance", "Wet road", "Weight"), rowNames(axis(types("Requirement"))));
+        // Check the contents
+        assertEquals(1, combinedContents.size());
+        MatrixMarkdown combinedMarkdown = new MatrixMarkdown(assertInstanceOf(McpSchema.TextContent.class, combinedContents.get(0)).text());
+        assertEquals(List.of("Stopping distance", "Wet road", "Brake test"), names(combinedMarkdown, "Rows"));
+        
+        // Create input DTO
+        RelationshipMatrixDTO subsystemInputDTO = new RelationshipMatrixDTO(
+            new MatrixRowCriteriaDTO(List.of(chassis.getId()), true, List.of(), List.of()),
+            new MatrixColumnCriteriaDTO(List.of(), true, List.of(), List.of()),
+            List.of(SATISFY),
+            MatrixDirection.BOTH,
+            MatrixShowElements.ALL,
+            false,
+            false,
+            false);
+        
+        // ----------------------------------------
+        // Call retrieveRelationshipMatrix()
+        // ----------------------------------------
+        List<McpSchema.Content> subsystemContents = TestSupport.instance().invokeToolMethodReturningContents(
+            retrieveRelationshipMatrix,
+            tool,
+            subsystemInputDTO);
+        
+        // Check the contents
+        assertEquals(1, subsystemContents.size());
+        MatrixMarkdown subsystemMarkdown = new MatrixMarkdown(assertInstanceOf(McpSchema.TextContent.class, subsystemContents.get(0)).text());
+        assertEquals(List.of("Frame"), names(subsystemMarkdown, "Rows"));
+        
+        // Create input DTO
+        RelationshipMatrixDTO projectInputDTO = new RelationshipMatrixDTO(
+            new MatrixRowCriteriaDTO(List.of(), true, List.of("Requirement"), List.of()),
+            new MatrixColumnCriteriaDTO(List.of(), true, List.of(), List.of()),
+            List.of(SATISFY),
+            MatrixDirection.BOTH,
+            MatrixShowElements.ALL,
+            false,
+            false,
+            false);
+        
+        // ----------------------------------------
+        // Call retrieveRelationshipMatrix()
+        // ----------------------------------------
+        List<McpSchema.Content> projectContents = TestSupport.instance().invokeToolMethodReturningContents(
+            retrieveRelationshipMatrix,
+            tool,
+            projectInputDTO);
+        
+        // Check the contents
+        assertEquals(1, projectContents.size());
+        MatrixMarkdown projectMarkdown = new MatrixMarkdown(assertInstanceOf(McpSchema.TextContent.class, projectContents.get(0)).text());
+        assertEquals(List.of("Legacy limit", "Noise level", "Output power", "Stopping distance", "Wet road", "Weight"), names(projectMarkdown, "Rows"));
     }
     
     @Test
     void retrieveRelationshipMatrix_ok_neverTakesARequirementATestCaseOrAUseCaseAsAClass() throws Exception {
-        MatrixMarkdown markdown = matrix(axis(types("Class")), axis(types()), MatrixDirection.BOTH, SATISFY);
+        // Create input DTO
+        RelationshipMatrixDTO inputDTO = new RelationshipMatrixDTO(
+            new MatrixRowCriteriaDTO(List.of(), true, List.of("Class"), List.of()),
+            new MatrixColumnCriteriaDTO(List.of(), true, List.of(), List.of()),
+            List.of(SATISFY),
+            MatrixDirection.BOTH,
+            MatrixShowElements.ALL,
+            false,
+            false,
+            false);
         
-        // Check output Markdown
+        // ----------------------------------------
+        // Call retrieveRelationshipMatrix()
+        // ----------------------------------------
+        List<McpSchema.Content> contents = TestSupport.instance().invokeToolMethodReturningContents(
+            retrieveRelationshipMatrix,
+            tool,
+            inputDTO);
+        
+        // Check the contents
+        assertEquals(1, contents.size());
+        MatrixMarkdown markdown = new MatrixMarkdown(assertInstanceOf(McpSchema.TextContent.class, contents.get(0)).text());
         List<String> rowNames = names(markdown, "Rows");
         assertTrue(rowNames.containsAll(List.of("Braking", "Driver", "Frame", "BrakeSystem")), rowNames.toString());
         assertTrue(rowNames.stream().noneMatch(List.of("Stopping distance", "Brake test", "Drive")::contains), rowNames.toString());
@@ -745,33 +1532,231 @@ public class RelationshipMatrixToolTest {
     
     @Test
     void retrieveRelationshipMatrix_ok_takesPackagesOnlyWhenTheirTypesAreNamed() throws Exception {
-        MatrixMarkdown everything = matrix(axis(types()), axis(types()), MatrixDirection.BOTH, SATISFY);
+        // Create input DTO
+        RelationshipMatrixDTO everythingInputDTO = new RelationshipMatrixDTO(
+            new MatrixRowCriteriaDTO(List.of(), true, List.of(), List.of()),
+            new MatrixColumnCriteriaDTO(List.of(), true, List.of(), List.of()),
+            List.of(SATISFY),
+            MatrixDirection.BOTH,
+            MatrixShowElements.ALL,
+            false,
+            false,
+            false);
         
-        // Check output Markdown
-        Set<String> typeNames = new TreeSet<>(everything.table("Rows").values().stream().map(row -> row.get("Type")).toList());
+        // ----------------------------------------
+        // Call retrieveRelationshipMatrix()
+        // ----------------------------------------
+        List<McpSchema.Content> everythingContents = TestSupport.instance().invokeToolMethodReturningContents(
+            retrieveRelationshipMatrix,
+            tool,
+            everythingInputDTO);
+        
+        // Check the contents
+        assertEquals(1, everythingContents.size());
+        MatrixMarkdown everythingMarkdown = new MatrixMarkdown(assertInstanceOf(McpSchema.TextContent.class, everythingContents.get(0)).text());
+        Set<String> typeNames = new TreeSet<>(everythingMarkdown.table("Rows").values().stream().map(row -> row.get("Type")).toList());
         assertEquals(new TreeSet<>(Set.of("Artifact", "Class", "Component", "Enumeration", "Node", "Requirement", "TestCase", "UseCase")), typeNames);
         
+        // Create input DTO
+        RelationshipMatrixDTO packageInputDTO = new RelationshipMatrixDTO(
+            new MatrixRowCriteriaDTO(List.of(), true, List.of("Package", "Subsystem"), List.of()),
+            new MatrixColumnCriteriaDTO(List.of(), true, List.of(), List.of()),
+            List.of(SATISFY),
+            MatrixDirection.BOTH,
+            MatrixShowElements.ALL,
+            false,
+            false,
+            false);
+        
+        // ----------------------------------------
+        // Call retrieveRelationshipMatrix()
+        // ----------------------------------------
+        List<McpSchema.Content> packageContents = TestSupport.instance().invokeToolMethodReturningContents(
+            retrieveRelationshipMatrix,
+            tool,
+            packageInputDTO);
+        
+        // Check the contents
+        assertEquals(1, packageContents.size());
+        MatrixMarkdown packageMarkdown = new MatrixMarkdown(assertInstanceOf(McpSchema.TextContent.class, packageContents.get(0)).text());
         // The project itself is a Model, not a Package
-        assertEquals(List.of("Design", "Chassis", "Requirements", "Legacy", "Tests", "UseCases"), rowNames(axis(types("Package", "Subsystem"))));
-        assertEquals(List.of("ECU", "Mode", "Server", "firmware.bin"), rowNames(axis(types("Component", "Node", "Artifact", "Enumeration"))));
+        assertEquals(List.of("Design", "Chassis", "Requirements", "Legacy", "Tests", "UseCases"), names(packageMarkdown, "Rows"));
+        
+        // Create input DTO
+        RelationshipMatrixDTO otherTypeInputDTO = new RelationshipMatrixDTO(
+            new MatrixRowCriteriaDTO(List.of(), true, List.of("Component", "Node", "Artifact", "Enumeration"), List.of()),
+            new MatrixColumnCriteriaDTO(List.of(), true, List.of(), List.of()),
+            List.of(SATISFY),
+            MatrixDirection.BOTH,
+            MatrixShowElements.ALL,
+            false,
+            false,
+            false);
+        
+        // ----------------------------------------
+        // Call retrieveRelationshipMatrix()
+        // ----------------------------------------
+        List<McpSchema.Content> otherTypeContents = TestSupport.instance().invokeToolMethodReturningContents(
+            retrieveRelationshipMatrix,
+            tool,
+            otherTypeInputDTO);
+        
+        // Check the contents
+        assertEquals(1, otherTypeContents.size());
+        MatrixMarkdown otherTypeMarkdown = new MatrixMarkdown(assertInstanceOf(McpSchema.TextContent.class, otherTypeContents.get(0)).text());
+        assertEquals(List.of("ECU", "Mode", "Server", "firmware.bin"), names(otherTypeMarkdown, "Rows"));
     }
     
     @Test
     void retrieveRelationshipMatrix_ok_comparesStereotypesCaseSensitively() throws Exception {
-        // Check output Markdown
-        assertEquals(List.of(), rowNames(axis(types("Class")).withStereotypes("Block")));
-        assertEquals(List.of("BrakeSystem", "Engine", "Wheel"), rowNames(axis(types("Class")).withStereotypes("block")));
-        assertEquals(List.of("Braking"), rowNames(axis(types("Class")).withStereotypes("interface")));
-        assertEquals(List.of("Driver"), rowNames(axis(types("Class")).withStereotypes("actor")));
-        assertEquals(List.of("Braking", "Driver"), rowNames(axis(types("Class")).withStereotypes("interface", "actor")));
+        // Create input DTO
+        RelationshipMatrixDTO capitalizedBlockInputDTO = new RelationshipMatrixDTO(
+            new MatrixRowCriteriaDTO(List.of(), true, List.of("Class"), List.of("Block")),
+            new MatrixColumnCriteriaDTO(List.of(), true, List.of(), List.of()),
+            List.of(SATISFY),
+            MatrixDirection.BOTH,
+            MatrixShowElements.ALL,
+            false,
+            false,
+            false);
+        
+        // ----------------------------------------
+        // Call retrieveRelationshipMatrix()
+        // ----------------------------------------
+        List<McpSchema.Content> capitalizedBlockContents = TestSupport.instance().invokeToolMethodReturningContents(
+            retrieveRelationshipMatrix,
+            tool,
+            capitalizedBlockInputDTO);
+        
+        // Check the contents
+        assertEquals(1, capitalizedBlockContents.size());
+        MatrixMarkdown capitalizedBlockMarkdown = new MatrixMarkdown(assertInstanceOf(McpSchema.TextContent.class, capitalizedBlockContents.get(0)).text());
+        assertEquals(List.of(), names(capitalizedBlockMarkdown, "Rows"));
+        
+        // Create input DTO
+        RelationshipMatrixDTO blockInputDTO = new RelationshipMatrixDTO(
+            new MatrixRowCriteriaDTO(List.of(), true, List.of("Class"), List.of("block")),
+            new MatrixColumnCriteriaDTO(List.of(), true, List.of(), List.of()),
+            List.of(SATISFY),
+            MatrixDirection.BOTH,
+            MatrixShowElements.ALL,
+            false,
+            false,
+            false);
+        
+        // ----------------------------------------
+        // Call retrieveRelationshipMatrix()
+        // ----------------------------------------
+        List<McpSchema.Content> blockContents = TestSupport.instance().invokeToolMethodReturningContents(
+            retrieveRelationshipMatrix,
+            tool,
+            blockInputDTO);
+        
+        // Check the contents
+        assertEquals(1, blockContents.size());
+        MatrixMarkdown blockMarkdown = new MatrixMarkdown(assertInstanceOf(McpSchema.TextContent.class, blockContents.get(0)).text());
+        assertEquals(List.of("BrakeSystem", "Engine", "Wheel"), names(blockMarkdown, "Rows"));
+        
+        // Create input DTO
+        RelationshipMatrixDTO interfaceInputDTO = new RelationshipMatrixDTO(
+            new MatrixRowCriteriaDTO(List.of(), true, List.of("Class"), List.of("interface")),
+            new MatrixColumnCriteriaDTO(List.of(), true, List.of(), List.of()),
+            List.of(SATISFY),
+            MatrixDirection.BOTH,
+            MatrixShowElements.ALL,
+            false,
+            false,
+            false);
+        
+        // ----------------------------------------
+        // Call retrieveRelationshipMatrix()
+        // ----------------------------------------
+        List<McpSchema.Content> interfaceContents = TestSupport.instance().invokeToolMethodReturningContents(
+            retrieveRelationshipMatrix,
+            tool,
+            interfaceInputDTO);
+        
+        // Check the contents
+        assertEquals(1, interfaceContents.size());
+        MatrixMarkdown interfaceMarkdown = new MatrixMarkdown(assertInstanceOf(McpSchema.TextContent.class, interfaceContents.get(0)).text());
+        assertEquals(List.of("Braking"), names(interfaceMarkdown, "Rows"));
+        
+        // Create input DTO
+        RelationshipMatrixDTO actorInputDTO = new RelationshipMatrixDTO(
+            new MatrixRowCriteriaDTO(List.of(), true, List.of("Class"), List.of("actor")),
+            new MatrixColumnCriteriaDTO(List.of(), true, List.of(), List.of()),
+            List.of(SATISFY),
+            MatrixDirection.BOTH,
+            MatrixShowElements.ALL,
+            false,
+            false,
+            false);
+        
+        // ----------------------------------------
+        // Call retrieveRelationshipMatrix()
+        // ----------------------------------------
+        List<McpSchema.Content> actorContents = TestSupport.instance().invokeToolMethodReturningContents(
+            retrieveRelationshipMatrix,
+            tool,
+            actorInputDTO);
+        
+        // Check the contents
+        assertEquals(1, actorContents.size());
+        MatrixMarkdown actorMarkdown = new MatrixMarkdown(assertInstanceOf(McpSchema.TextContent.class, actorContents.get(0)).text());
+        assertEquals(List.of("Driver"), names(actorMarkdown, "Rows"));
+        
+        // Create input DTO
+        RelationshipMatrixDTO interfaceAndActorInputDTO = new RelationshipMatrixDTO(
+            new MatrixRowCriteriaDTO(List.of(), true, List.of("Class"), List.of("interface", "actor")),
+            new MatrixColumnCriteriaDTO(List.of(), true, List.of(), List.of()),
+            List.of(SATISFY),
+            MatrixDirection.BOTH,
+            MatrixShowElements.ALL,
+            false,
+            false,
+            false);
+        
+        // ----------------------------------------
+        // Call retrieveRelationshipMatrix()
+        // ----------------------------------------
+        List<McpSchema.Content> interfaceAndActorContents = TestSupport.instance().invokeToolMethodReturningContents(
+            retrieveRelationshipMatrix,
+            tool,
+            interfaceAndActorInputDTO);
+        
+        // Check the contents
+        assertEquals(1, interfaceAndActorContents.size());
+        MatrixMarkdown interfaceAndActorMarkdown = new MatrixMarkdown(assertInstanceOf(McpSchema.TextContent.class, interfaceAndActorContents.get(0)).text());
+        assertEquals(List.of("Braking", "Driver"), names(interfaceAndActorMarkdown, "Rows"));
     }
     
     @Test
     void retrieveRelationshipMatrix_ok_leavesTheProjectUnmodified() throws Exception {
+        // Save project
         projectAccessor.saveAs(tempDir.resolve("RelationshipMatrixToolTest.asta").toString());
         assertFalse(projectAccessor.isProjectModified());
         
-        matrix(axis(types()), axis(types()), List.of(MatrixRelationshipKind.values()), MatrixDirection.BOTH, MatrixShowElements.ALL, true);
+        // Create input DTO
+        RelationshipMatrixDTO inputDTO = new RelationshipMatrixDTO(
+            new MatrixRowCriteriaDTO(List.of(), true, List.of(), List.of()),
+            new MatrixColumnCriteriaDTO(List.of(), true, List.of(), List.of()),
+            List.of(MatrixRelationshipKind.values()),
+            MatrixDirection.BOTH,
+            MatrixShowElements.ALL,
+            false,
+            false,
+            true);
+        
+        // ----------------------------------------
+        // Call retrieveRelationshipMatrix()
+        // ----------------------------------------
+        List<McpSchema.Content> contents = TestSupport.instance().invokeToolMethodReturningContents(
+            retrieveRelationshipMatrix,
+            tool,
+            inputDTO);
+        
+        // Check the contents
+        assertEquals(1, contents.size());
         
         // Check that the project is not modified
         assertFalse(projectAccessor.isProjectModified());
@@ -779,22 +1764,68 @@ public class RelationshipMatrixToolTest {
     
     @Test
     void retrieveRelationshipMatrix_ok_keepsTheKeysWhateverShowElementsIs() throws Exception {
-        Axis rows = axis(types("Requirement"), requirements);
-        Axis columns = axis(types("Class")).withStereotypes("block");
+        // Create input DTO
+        RelationshipMatrixDTO allInputDTO = new RelationshipMatrixDTO(
+            new MatrixRowCriteriaDTO(List.of(requirements.getId()), true, List.of("Requirement"), List.of()),
+            new MatrixColumnCriteriaDTO(List.of(), true, List.of("Class"), List.of("block")),
+            List.of(SATISFY),
+            MatrixDirection.BOTH,
+            MatrixShowElements.ALL,
+            false,
+            false,
+            false);
         
-        MatrixMarkdown all = matrix(rows, columns, List.of(SATISFY), MatrixDirection.BOTH, MatrixShowElements.ALL, false);
-        MatrixMarkdown gaps = matrix(rows, columns, List.of(SATISFY), MatrixDirection.BOTH, MatrixShowElements.ROWS_WITHOUT_RELATIONSHIPS, false);
+        // ----------------------------------------
+        // Call retrieveRelationshipMatrix()
+        // ----------------------------------------
+        List<McpSchema.Content> allContents = TestSupport.instance().invokeToolMethodReturningContents(
+            retrieveRelationshipMatrix,
+            tool,
+            allInputDTO);
         
-        // Check output Markdown
-        for (Map.Entry<String, Map<String, String>> row : gaps.table("Rows").entrySet()) {
-            assertEquals(all.table("Rows").get(row.getKey()).get("ID"), row.getValue().get("ID"), row.getKey());
+        // Check the contents
+        assertEquals(1, allContents.size());
+        MatrixMarkdown allMarkdown = new MatrixMarkdown(assertInstanceOf(McpSchema.TextContent.class, allContents.get(0)).text());
+        
+        // Create input DTO
+        RelationshipMatrixDTO rowsWithoutRelationshipsInputDTO = new RelationshipMatrixDTO(
+            new MatrixRowCriteriaDTO(List.of(requirements.getId()), true, List.of("Requirement"), List.of()),
+            new MatrixColumnCriteriaDTO(List.of(), true, List.of("Class"), List.of("block")),
+            List.of(SATISFY),
+            MatrixDirection.BOTH,
+            MatrixShowElements.ROWS_WITHOUT_RELATIONSHIPS,
+            false,
+            false,
+            false);
+        
+        // ----------------------------------------
+        // Call retrieveRelationshipMatrix()
+        // ----------------------------------------
+        List<McpSchema.Content> rowsWithoutRelationshipsContents = TestSupport.instance().invokeToolMethodReturningContents(
+            retrieveRelationshipMatrix,
+            tool,
+            rowsWithoutRelationshipsInputDTO);
+        
+        // Check the contents
+        assertEquals(1, rowsWithoutRelationshipsContents.size());
+        MatrixMarkdown rowsWithoutRelationshipsMarkdown = new MatrixMarkdown(assertInstanceOf(McpSchema.TextContent.class, rowsWithoutRelationshipsContents.get(0)).text());
+        for (Map.Entry<String, Map<String, String>> row : rowsWithoutRelationshipsMarkdown.table("Rows").entrySet()) {
+            assertEquals(allMarkdown.table("Rows").get(row.getKey()).get("ID"), row.getValue().get("ID"), row.getKey());
         }
     }
     
     @Test
     void retrieveRelationshipMatrix_ng_unknownElementType() throws Exception {
         // Create input DTO
-        RelationshipMatrixDTO inputDTO = createInputDTO(axis(types("Interface")), axis(types()), List.of(SATISFY));
+        RelationshipMatrixDTO inputDTO = new RelationshipMatrixDTO(
+            new MatrixRowCriteriaDTO(List.of(), true, List.of("Interface"), List.of()),
+            new MatrixColumnCriteriaDTO(List.of(), true, List.of(), List.of()),
+            List.of(SATISFY),
+            MatrixDirection.BOTH,
+            MatrixShowElements.ALL,
+            false,
+            false,
+            false);
         
         // ----------------------------------------
         // Call retrieveRelationshipMatrix()
@@ -815,14 +1846,29 @@ public class RelationshipMatrixToolTest {
             assertTrue(exception.getCause().getMessage().contains(type.typeName));
         }
         
-        // Compared exactly
-        RelationshipMatrixDTO lowerCaseInputDTO = createInputDTO(axis(types()), axis(types("class")), List.of(SATISFY));
+        // Create input DTO
+        RelationshipMatrixDTO lowerCaseInputDTO = new RelationshipMatrixDTO(
+            new MatrixRowCriteriaDTO(List.of(), true, List.of(), List.of()),
+            new MatrixColumnCriteriaDTO(List.of(), true, List.of("class"), List.of()),
+            List.of(SATISFY),
+            MatrixDirection.BOTH,
+            MatrixShowElements.ALL,
+            false,
+            false,
+            false);
+        
+        // ----------------------------------------
+        // Call retrieveRelationshipMatrix()
+        // ----------------------------------------
         Exception lowerCaseException = assertThrows(Exception.class, () -> {
             TestSupport.instance().invokeToolMethodReturningContents(
                 retrieveRelationshipMatrix,
                 tool,
                 lowerCaseInputDTO);
         });
+        
+        // Check exception
+        // Compared exactly
         assertInstanceOf(IllegalArgumentException.class, lowerCaseException.getCause());
         assertTrue(lowerCaseException.getCause().getMessage().contains("Unknown element type 'class' in columns.elementTypes."));
     }
@@ -831,7 +1877,15 @@ public class RelationshipMatrixToolTest {
     void retrieveRelationshipMatrix_ng_elementTypeThatCannotBeARowOrAColumn() throws Exception {
         for (String typeName : List.of("Operation", "ClassDiagram", "AssociationClass", "Model", "StateMachine")) {
             // Create input DTO
-            RelationshipMatrixDTO inputDTO = createInputDTO(axis(types(typeName)), axis(types()), List.of(SATISFY));
+            RelationshipMatrixDTO inputDTO = new RelationshipMatrixDTO(
+                new MatrixRowCriteriaDTO(List.of(), true, List.of(typeName), List.of()),
+                new MatrixColumnCriteriaDTO(List.of(), true, List.of(), List.of()),
+                List.of(SATISFY),
+                MatrixDirection.BOTH,
+                MatrixShowElements.ALL,
+                false,
+                false,
+                false);
             
             // ----------------------------------------
             // Call retrieveRelationshipMatrix()
@@ -852,8 +1906,15 @@ public class RelationshipMatrixToolTest {
     @Test
     void retrieveRelationshipMatrix_ng_scopeIdThatNamesNothing() throws Exception {
         // Create input DTO
-        Axis rows = new Axis(List.of("no-such-id"), true, types(), List.of());
-        RelationshipMatrixDTO inputDTO = createInputDTO(rows, axis(types()), List.of(SATISFY));
+        RelationshipMatrixDTO inputDTO = new RelationshipMatrixDTO(
+            new MatrixRowCriteriaDTO(List.of("no-such-id"), true, List.of(), List.of()),
+            new MatrixColumnCriteriaDTO(List.of(), true, List.of(), List.of()),
+            List.of(SATISFY),
+            MatrixDirection.BOTH,
+            MatrixShowElements.ALL,
+            false,
+            false,
+            false);
         
         // ----------------------------------------
         // Call retrieveRelationshipMatrix()
@@ -873,7 +1934,15 @@ public class RelationshipMatrixToolTest {
     @Test
     void retrieveRelationshipMatrix_ng_scopeThatCannotBoundAnAxis() throws Exception {
         // Create input DTO
-        RelationshipMatrixDTO inputDTO = createInputDTO(axis(types()), axis(types(), carWheel), List.of(SATISFY));
+        RelationshipMatrixDTO inputDTO = new RelationshipMatrixDTO(
+            new MatrixRowCriteriaDTO(List.of(), true, List.of(), List.of()),
+            new MatrixColumnCriteriaDTO(List.of(carWheel.getId()), true, List.of(), List.of()),
+            List.of(SATISFY),
+            MatrixDirection.BOTH,
+            MatrixShowElements.ALL,
+            false,
+            false,
+            false);
         
         // ----------------------------------------
         // Call retrieveRelationshipMatrix()
@@ -889,13 +1958,28 @@ public class RelationshipMatrixToolTest {
         assertInstanceOf(IllegalArgumentException.class, exception.getCause());
         assertTrue(exception.getCause().getMessage().contains("The Association (ID: " + carWheel.getId() + ") in columns.scopeIds cannot bound the columns."));
         
-        RelationshipMatrixDTO dependencyInputDTO = createInputDTO(axis(types(), satisfyStoppingDistance), axis(types()), List.of(SATISFY));
+        // Create input DTO
+        RelationshipMatrixDTO dependencyInputDTO = new RelationshipMatrixDTO(
+            new MatrixRowCriteriaDTO(List.of(satisfyStoppingDistance.getId()), true, List.of(), List.of()),
+            new MatrixColumnCriteriaDTO(List.of(), true, List.of(), List.of()),
+            List.of(SATISFY),
+            MatrixDirection.BOTH,
+            MatrixShowElements.ALL,
+            false,
+            false,
+            false);
+        
+        // ----------------------------------------
+        // Call retrieveRelationshipMatrix()
+        // ----------------------------------------
         Exception dependencyException = assertThrows(Exception.class, () -> {
             TestSupport.instance().invokeToolMethodReturningContents(
                 retrieveRelationshipMatrix,
                 tool,
                 dependencyInputDTO);
         });
+        
+        // Check exception
         assertInstanceOf(IllegalArgumentException.class, dependencyException.getCause());
         assertTrue(dependencyException.getCause().getMessage().contains("The Dependency (ID: " + satisfyStoppingDistance.getId() + ") in rows.scopeIds cannot bound the rows."));
     }
@@ -916,7 +2000,15 @@ public class RelationshipMatrixToolTest {
         RelationshipMatrixTool mockedTool = new RelationshipMatrixTool(projectAccessor, mockedSupport);
         
         // Create input DTO
-        RelationshipMatrixDTO inputDTO = createInputDTO(new Axis(List.of("requirementTable"), true, types(), List.of()), axis(types()), List.of(SATISFY));
+        RelationshipMatrixDTO inputDTO = new RelationshipMatrixDTO(
+            new MatrixRowCriteriaDTO(List.of("requirementTable"), true, List.of(), List.of()),
+            new MatrixColumnCriteriaDTO(List.of(), true, List.of(), List.of()),
+            List.of(SATISFY),
+            MatrixDirection.BOTH,
+            MatrixShowElements.ALL,
+            false,
+            false,
+            false);
         
         // ----------------------------------------
         // Call retrieveRelationshipMatrix()
@@ -932,13 +2024,28 @@ public class RelationshipMatrixToolTest {
         assertInstanceOf(IllegalArgumentException.class, exception.getCause());
         assertTrue(exception.getCause().getMessage().contains("The requirement table \"Requirement Table0\" (ID: requirementTable) in rows.scopeIds cannot bound the rows"));
         
-        RelationshipMatrixDTO crudInputDTO = createInputDTO(axis(types()), new Axis(List.of("crud"), true, types(), List.of()), List.of(SATISFY));
+        // Create input DTO
+        RelationshipMatrixDTO crudInputDTO = new RelationshipMatrixDTO(
+            new MatrixRowCriteriaDTO(List.of(), true, List.of(), List.of()),
+            new MatrixColumnCriteriaDTO(List.of("crud"), true, List.of(), List.of()),
+            List.of(SATISFY),
+            MatrixDirection.BOTH,
+            MatrixShowElements.ALL,
+            false,
+            false,
+            false);
+        
+        // ----------------------------------------
+        // Call retrieveRelationshipMatrix()
+        // ----------------------------------------
         Exception crudException = assertThrows(Exception.class, () -> {
             TestSupport.instance().invokeToolMethodReturningContents(
                 retrieveRelationshipMatrix,
                 mockedTool,
                 crudInputDTO);
         });
+        
+        // Check exception
         assertInstanceOf(IllegalArgumentException.class, crudException.getCause());
         assertTrue(crudException.getCause().getMessage().contains("The CRUD \"CRUD0\" (ID: crud) in columns.scopeIds cannot bound the columns"));
     }
@@ -946,7 +2053,15 @@ public class RelationshipMatrixToolTest {
     @Test
     void retrieveRelationshipMatrix_ng_noRelationshipKind() throws Exception {
         // Create input DTO
-        RelationshipMatrixDTO inputDTO = createInputDTO(axis(types()), axis(types()), List.of());
+        RelationshipMatrixDTO inputDTO = new RelationshipMatrixDTO(
+            new MatrixRowCriteriaDTO(List.of(), true, List.of(), List.of()),
+            new MatrixColumnCriteriaDTO(List.of(), true, List.of(), List.of()),
+            List.of(),
+            MatrixDirection.BOTH,
+            MatrixShowElements.ALL,
+            false,
+            false,
+            false);
         
         // ----------------------------------------
         // Call retrieveRelationshipMatrix()
@@ -966,9 +2081,9 @@ public class RelationshipMatrixToolTest {
     @Test
     void retrieveRelationshipMatrix_ng_noDirection() throws Exception {
         // Create input DTO
-        RelationshipMatrixDTO inputDTO = createInputDTO(
-            axis(types()),
-            axis(types()),
+        RelationshipMatrixDTO inputDTO = new RelationshipMatrixDTO(
+            new MatrixRowCriteriaDTO(List.of(), true, List.of(), List.of()),
+            new MatrixColumnCriteriaDTO(List.of(), true, List.of(), List.of()),
             List.of(SATISFY),
             null,
             MatrixShowElements.ALL,
@@ -997,7 +2112,15 @@ public class RelationshipMatrixToolTest {
         RelationshipMatrixTool smallTool = new RelationshipMatrixTool(projectAccessor, new AstahProToolSupport(projectAccessor), 50, 20, 1_000);
         
         // Create input DTO
-        RelationshipMatrixDTO inputDTO = createInputDTO(axis(types("Requirement"), requirements), axis(types("Class")).withStereotypes("block"), List.of(SATISFY));
+        RelationshipMatrixDTO inputDTO = new RelationshipMatrixDTO(
+            new MatrixRowCriteriaDTO(List.of(requirements.getId()), true, List.of("Requirement"), List.of()),
+            new MatrixColumnCriteriaDTO(List.of(), true, List.of("Class"), List.of("block")),
+            List.of(SATISFY),
+            MatrixDirection.BOTH,
+            MatrixShowElements.ALL,
+            false,
+            false,
+            false);
         
         // ----------------------------------------
         // Call retrieveRelationshipMatrix()
@@ -1023,24 +2146,20 @@ public class RelationshipMatrixToolTest {
         return definitions.get(0).toolHandler().apply(null, new McpSchema.CallToolRequest(TOOL_NAME, arguments, null));
     }
     
-    private Map<String, Object> arguments(List<String> rowTypes) {
-        return Map.of(
-            "rows", Map.of("scopeIds", List.of(requirements.getId()), "includeNestedElements", true, "elementTypes", rowTypes, "stereotypes", List.of()),
+    @Test
+    void retrieveRelationshipMatrix_ok_returnsTheMatrixAsOneTextContent() throws Exception {
+        // ----------------------------------------
+        // Call retrieve_relationship_matrix through its tool handler
+        // ----------------------------------------
+        McpSchema.CallToolResult result = call(Map.of(
+            "rows", Map.of("scopeIds", List.of(requirements.getId()), "includeNestedElements", true, "elementTypes", List.of("Requirement"), "stereotypes", List.of()),
             "columns", Map.of("scopeIds", List.of(), "includeNestedElements", true, "elementTypes", List.of("Class"), "stereotypes", List.of("block")),
             "relationshipKinds", List.of("satisfy"),
             "direction", "column_to_row",
             "showElements", "rows_without_relationships",
             "includeImpliedRelationships", false,
             "groupByPackage", false,
-            "listRelationships", false);
-    }
-    
-    @Test
-    void retrieveRelationshipMatrix_ok_returnsTheMatrixAsOneTextContent() throws Exception {
-        // ----------------------------------------
-        // Call retrieve_relationship_matrix through its tool handler
-        // ----------------------------------------
-        McpSchema.CallToolResult result = call(arguments(List.of("Requirement")));
+            "listRelationships", false));
         
         // Check the result
         assertNotEquals(Boolean.TRUE, result.isError());
@@ -1055,7 +2174,15 @@ public class RelationshipMatrixToolTest {
         // ----------------------------------------
         // Call retrieve_relationship_matrix through its tool handler
         // ----------------------------------------
-        McpSchema.CallToolResult result = call(arguments(List.of("Interface")));
+        McpSchema.CallToolResult result = call(Map.of(
+            "rows", Map.of("scopeIds", List.of(requirements.getId()), "includeNestedElements", true, "elementTypes", List.of("Interface"), "stereotypes", List.of()),
+            "columns", Map.of("scopeIds", List.of(), "includeNestedElements", true, "elementTypes", List.of("Class"), "stereotypes", List.of("block")),
+            "relationshipKinds", List.of("satisfy"),
+            "direction", "column_to_row",
+            "showElements", "rows_without_relationships",
+            "includeImpliedRelationships", false,
+            "groupByPackage", false,
+            "listRelationships", false));
         
         // Check the result
         assertEquals(Boolean.TRUE, result.isError());
@@ -1064,23 +2191,6 @@ public class RelationshipMatrixToolTest {
         assertTrue(text.contains(TOOL_NAME), text);
         assertTrue(text.contains("'Interface'"), text);
         assertTrue(text.contains("rows.elementTypes"), text);
-    }
-    
-    @FunctionalInterface
-    private interface ModelEdit {
-        void apply(BasicModelEditor basic) throws Exception;
-    }
-    
-    private void edit(ModelEdit modelEdit) throws Exception {
-        ITransactionManager transactionManager = projectAccessor.getTransactionManager();
-        transactionManager.beginTransaction();
-        try {
-            modelEdit.apply(projectAccessor.getModelEditorFactory().getBasicModelEditor());
-            transactionManager.endTransaction();
-        } catch (Exception e) {
-            transactionManager.abortTransaction();
-            throw e;
-        }
     }
     
     // A composition whose whole is the first class, marked on the end typed by the whole as Astah does, with the part, the other end, named
@@ -1097,49 +2207,127 @@ public class RelationshipMatrixToolTest {
     
     @Test
     void retrieveRelationshipMatrix_ok_takesAClassToSatisfyWhatItsPartsSatisfyWhenAsked() throws Exception {
+        // Create class
+        BasicModelEditor basicModelEditor = projectAccessor.getModelEditorFactory().getBasicModelEditor();
+        IClass piston = transactionSupport.call(() -> basicModelEditor.createClass(design, "Piston"));
+        
+        // Create relationships
         // Caliper, a part of BrakeSystem, satisfies Weight, and Piston, a part of Caliper, satisfies Noise level
-        edit(basic -> {
-            IClass piston = basic.createClass(design, "Piston");
-            composition(basic, caliper, piston, "piston");
-            requirementRelationship(basic, caliper, weight, "satisfy");
-            requirementRelationship(basic, piston, noiseLevel, "satisfy");
-        });
-        Axis rows = axis(types("Requirement"), requirements);
-        Axis blocks = axis(types("Class")).withStereotypes("block");
+        transactionSupport.call(() -> composition(basicModelEditor, caliper, piston, "piston"));
+        transactionSupport.call(() -> requirementRelationship(basicModelEditor, caliper, weight, "satisfy"));
+        transactionSupport.call(() -> requirementRelationship(basicModelEditor, piston, noiseLevel, "satisfy"));
         
-        // Check output Markdown
-        assertEquals("", related(matrix(rows, blocks, List.of(SATISFY), MatrixDirection.COLUMN_TO_ROW, MatrixShowElements.ALL, false), weight));
+        // Create input DTO
+        RelationshipMatrixDTO explicitInputDTO = new RelationshipMatrixDTO(
+            new MatrixRowCriteriaDTO(List.of(requirements.getId()), true, List.of("Requirement"), List.of()),
+            new MatrixColumnCriteriaDTO(List.of(), true, List.of("Class"), List.of("block")),
+            List.of(SATISFY),
+            MatrixDirection.COLUMN_TO_ROW,
+            MatrixShowElements.ALL,
+            false,
+            false,
+            false);
         
-        MatrixMarkdown markdown = matrix(rows, blocks, List.of(SATISFY), MatrixDirection.COLUMN_TO_ROW, MatrixShowElements.ALL, true, false, true);
-        assertEquals("BrakeSystem ←satisfy (implied)", related(markdown, weight));
+        // ----------------------------------------
+        // Call retrieveRelationshipMatrix()
+        // ----------------------------------------
+        List<McpSchema.Content> explicitContents = TestSupport.instance().invokeToolMethodReturningContents(
+            retrieveRelationshipMatrix,
+            tool,
+            explicitInputDTO);
+        
+        // Check the contents
+        assertEquals(1, explicitContents.size());
+        MatrixMarkdown explicitMarkdown = new MatrixMarkdown(assertInstanceOf(McpSchema.TextContent.class, explicitContents.get(0)).text());
+        assertEquals("", related(explicitMarkdown, weight));
+        
+        // Create input DTO
+        RelationshipMatrixDTO impliedInputDTO = new RelationshipMatrixDTO(
+            new MatrixRowCriteriaDTO(List.of(requirements.getId()), true, List.of("Requirement"), List.of()),
+            new MatrixColumnCriteriaDTO(List.of(), true, List.of("Class"), List.of("block")),
+            List.of(SATISFY),
+            MatrixDirection.COLUMN_TO_ROW,
+            MatrixShowElements.ALL,
+            true,
+            false,
+            true);
+        
+        // ----------------------------------------
+        // Call retrieveRelationshipMatrix()
+        // ----------------------------------------
+        List<McpSchema.Content> impliedContents = TestSupport.instance().invokeToolMethodReturningContents(
+            retrieveRelationshipMatrix,
+            tool,
+            impliedInputDTO);
+        
+        // Check the contents
+        assertEquals(1, impliedContents.size());
+        MatrixMarkdown impliedMarkdown = new MatrixMarkdown(assertInstanceOf(McpSchema.TextContent.class, impliedContents.get(0)).text());
+        assertEquals("BrakeSystem ←satisfy (implied)", related(impliedMarkdown, weight));
         // Wheel satisfies Noise level itself, and BrakeSystem through Piston, two compositions down
-        assertEquals("BrakeSystem ←satisfy (implied); Wheel ←satisfy", related(markdown, noiseLevel));
+        assertEquals("BrakeSystem ←satisfy (implied); Wheel ←satisfy", related(impliedMarkdown, noiseLevel));
         // BrakeSystem satisfies Stopping distance itself, which leaves no implied relationship beside it
-        assertEquals("BrakeSystem ←satisfy", related(markdown, stoppingDistance));
-        assertEquals("6", markdown.item("Summary", "Relationships matching the criteria"));
-        assertEquals(MatrixMarkdownRenderer.IMPLIED_RELATIONSHIPS, markdown.item("Criteria", "Implied relationships"));
+        assertEquals("BrakeSystem ←satisfy", related(impliedMarkdown, stoppingDistance));
+        assertEquals("6", impliedMarkdown.item("Summary", "Relationships matching the criteria"));
+        assertEquals(MatrixMarkdownRenderer.IMPLIED_RELATIONSHIPS, impliedMarkdown.item("Criteria", "Implied relationships"));
         
-        List<String> relationships = markdown.section("Relationships");
+        List<String> relationships = impliedMarkdown.section("Relationships");
         assertTrue(anyLineMatches(relationships, "\\| R\\d+ Weight \\| C1 BrakeSystem \\| ←satisfy \\(implied\\) \\| via Caliper \\| — \\|"), String.join("\n", relationships));
         assertTrue(anyLineMatches(relationships, "\\| R\\d+ Noise level \\| C1 BrakeSystem \\| ←satisfy \\(implied\\) \\| via Piston \\| — \\|"), String.join("\n", relationships));
     }
     
     @Test
     void retrieveRelationshipMatrix_ok_impliesNothingUnlessSatisfyIsAskedFor() throws Exception {
-        MatrixMarkdown markdown = matrix(axis(types("Requirement"), requirements), axis(types("Class")).withStereotypes("block"),
-            List.of(TRACE), MatrixDirection.BOTH, MatrixShowElements.ALL, true, false, false);
+        // Create input DTO
+        RelationshipMatrixDTO inputDTO = new RelationshipMatrixDTO(
+            new MatrixRowCriteriaDTO(List.of(requirements.getId()), true, List.of("Requirement"), List.of()),
+            new MatrixColumnCriteriaDTO(List.of(), true, List.of("Class"), List.of("block")),
+            List.of(TRACE),
+            MatrixDirection.BOTH,
+            MatrixShowElements.ALL,
+            true,
+            false,
+            false);
         
-        // Check output Markdown
+        // ----------------------------------------
+        // Call retrieveRelationshipMatrix()
+        // ----------------------------------------
+        List<McpSchema.Content> contents = TestSupport.instance().invokeToolMethodReturningContents(
+            retrieveRelationshipMatrix,
+            tool,
+            inputDTO);
+        
+        // Check the contents
+        assertEquals(1, contents.size());
+        MatrixMarkdown markdown = new MatrixMarkdown(assertInstanceOf(McpSchema.TextContent.class, contents.get(0)).text());
         assertFalse(markdown.text().contains("- Implied relationships:"), markdown.text());
         assertEquals("1", markdown.item("Summary", "Relationships matching the criteria"));
     }
     
     @Test
     void retrieveRelationshipMatrix_ok_showsHowThePackagesThatHoldTheElementsRelate() throws Exception {
-        MatrixMarkdown markdown = matrix(axis(types("Requirement")), axis(types("Class")).withStereotypes("block"),
-            List.of(SATISFY), MatrixDirection.COLUMN_TO_ROW, MatrixShowElements.ALL, false, true, true);
+        // Create input DTO
+        RelationshipMatrixDTO inputDTO = new RelationshipMatrixDTO(
+            new MatrixRowCriteriaDTO(List.of(), true, List.of("Requirement"), List.of()),
+            new MatrixColumnCriteriaDTO(List.of(), true, List.of("Class"), List.of("block")),
+            List.of(SATISFY),
+            MatrixDirection.COLUMN_TO_ROW,
+            MatrixShowElements.ALL,
+            false,
+            true,
+            true);
         
-        // Check output Markdown
+        // ----------------------------------------
+        // Call retrieveRelationshipMatrix()
+        // ----------------------------------------
+        List<McpSchema.Content> contents = TestSupport.instance().invokeToolMethodReturningContents(
+            retrieveRelationshipMatrix,
+            tool,
+            inputDTO);
+        
+        // Check the contents
+        assertEquals(1, contents.size());
+        MatrixMarkdown markdown = new MatrixMarkdown(assertInstanceOf(McpSchema.TextContent.class, contents.get(0)).text());
         // The criteria count the elements and the packages that hold them
         String rowCriteria = markdown.item("Criteria", "Rows");
         assertTrue(rowCriteria.contains("Requirement"), rowCriteria);
@@ -1164,14 +2352,37 @@ public class RelationshipMatrixToolTest {
     
     @Test
     void retrieveRelationshipMatrix_ok_leavesOutTheRelationshipsWithinOnePackage() throws Exception {
-        IClass frame = (IClass) TestSupport.instance().getNamedElementByClassAndName(IClass.class, "Frame");
-        edit(basic -> basic.createDependency(engine, frame, ""));
-        Axis designClasses = axis(types("Class"), design);
+        // Get class
+        IClass frame = (IClass) TestSupport.instance().getNamedElementByClassAndName(
+            IClass.class,
+            "Frame");
         
-        MatrixMarkdown markdown = matrix(designClasses, designClasses, List.of(ASSOCIATION, COMPOSITION, GENERALIZATION, REALIZATION, USAGE, DEPENDENCY),
-            MatrixDirection.BOTH, MatrixShowElements.ALL, false, true, false);
+        // Create dependency
+        BasicModelEditor basicModelEditor = projectAccessor.getModelEditorFactory().getBasicModelEditor();
+        transactionSupport.call(() -> basicModelEditor.createDependency(engine, frame, ""));
         
-        // Check output Markdown
+        // Create input DTO
+        RelationshipMatrixDTO inputDTO = new RelationshipMatrixDTO(
+            new MatrixRowCriteriaDTO(List.of(design.getId()), true, List.of("Class"), List.of()),
+            new MatrixColumnCriteriaDTO(List.of(design.getId()), true, List.of("Class"), List.of()),
+            List.of(ASSOCIATION, COMPOSITION, GENERALIZATION, REALIZATION, USAGE, DEPENDENCY),
+            MatrixDirection.BOTH,
+            MatrixShowElements.ALL,
+            false,
+            true,
+            false);
+        
+        // ----------------------------------------
+        // Call retrieveRelationshipMatrix()
+        // ----------------------------------------
+        List<McpSchema.Content> contents = TestSupport.instance().invokeToolMethodReturningContents(
+            retrieveRelationshipMatrix,
+            tool,
+            inputDTO);
+        
+        // Check the contents
+        assertEquals(1, contents.size());
+        MatrixMarkdown markdown = new MatrixMarkdown(assertInstanceOf(McpSchema.TextContent.class, contents.get(0)).text());
         // Frame belongs to the subsystem Chassis, a package of its own, and only its dependency on Engine crosses packages
         assertEquals(List.of("Design", "Chassis"), names(markdown, "Rows"));
         assertEquals("1", markdown.item("Summary", "Relationships matching the criteria"));
@@ -1181,145 +2392,350 @@ public class RelationshipMatrixToolTest {
     
     @Test
     void retrieveRelationshipMatrix_ok_showsTheTransitionsBetweenStates() throws Exception {
-        INamedElement[] vertices = new INamedElement[3];
-        INamedElement[] diagrams = new INamedElement[1];
-        edit(basic -> {
-            StateMachineDiagramEditor editor = projectAccessor.getDiagramEditorFactory().getStateMachineDiagramEditor();
-            IStateMachineDiagram carStates = editor.createStatemachineDiagram(car, "Car states");
-            editor.setDiagram(carStates);
-            INodePresentation initial = editor.createInitialPseudostate(null, new Point2D.Double(0, 0));
-            INodePresentation parked = editor.createState("Parked", null, new Point2D.Double(100, 0));
-            INodePresentation driving = editor.createState("Driving", null, new Point2D.Double(300, 0));
-            editor.createTransition(initial, parked);
-            editor.createTransition(parked, driving);
-            editor.createTransition(driving, parked);
-            vertices[0] = (INamedElement) initial.getModel();
-            vertices[1] = (INamedElement) parked.getModel();
-            vertices[2] = (INamedElement) driving.getModel();
-            diagrams[0] = carStates;
-        });
-        Axis vertexAxis = axis(types("State", "Pseudostate"), diagrams[0]);
+        // Create state machine diagram
+        StateMachineDiagramEditor stateMachineDiagramEditor = projectAccessor.getDiagramEditorFactory().getStateMachineDiagramEditor();
+        IStateMachineDiagram stateMachineDiagram = transactionSupport.call(() ->
+            stateMachineDiagramEditor.createStatemachineDiagram(car, "Car states"));
+        stateMachineDiagramEditor.setDiagram(stateMachineDiagram);
         
-        MatrixMarkdown markdown = matrix(vertexAxis, vertexAxis, List.of(TRANSITION), MatrixDirection.ROW_TO_COLUMN, MatrixShowElements.ALL, false);
+        // Create initial pseudostate
+        INodePresentation initialPseudostate = transactionSupport.call(() -> stateMachineDiagramEditor.createInitialPseudostate(null, new Point2D.Double(0, 0)));
         
-        // Check output Markdown
-        assertEquals("Parked →transition", related(markdown, vertices[0]));
-        assertEquals("Driving →transition", related(markdown, vertices[1]));
-        assertEquals("Parked →transition", related(markdown, vertices[2]));
-        assertEquals("3", markdown.item("Summary", "Relationships matching the criteria"));
+        // Create states
+        INodePresentation parked = transactionSupport.call(() -> stateMachineDiagramEditor.createState("Parked", null, new Point2D.Double(100, 0)));
+        INodePresentation driving = transactionSupport.call(() -> stateMachineDiagramEditor.createState("Driving", null, new Point2D.Double(300, 0)));
         
+        // Create transitions
+        transactionSupport.call(() -> stateMachineDiagramEditor.createTransition(initialPseudostate, parked));
+        transactionSupport.call(() -> stateMachineDiagramEditor.createTransition(parked, driving));
+        transactionSupport.call(() -> stateMachineDiagramEditor.createTransition(driving, parked));
+        
+        // Create input DTO
+        RelationshipMatrixDTO transitionInputDTO = new RelationshipMatrixDTO(
+            new MatrixRowCriteriaDTO(List.of(stateMachineDiagram.getId()), true, List.of("State", "Pseudostate"), List.of()),
+            new MatrixColumnCriteriaDTO(List.of(stateMachineDiagram.getId()), true, List.of("State", "Pseudostate"), List.of()),
+            List.of(TRANSITION),
+            MatrixDirection.ROW_TO_COLUMN,
+            MatrixShowElements.ALL,
+            false,
+            false,
+            false);
+        
+        // ----------------------------------------
+        // Call retrieveRelationshipMatrix()
+        // ----------------------------------------
+        List<McpSchema.Content> transitionContents = TestSupport.instance().invokeToolMethodReturningContents(
+            retrieveRelationshipMatrix,
+            tool,
+            transitionInputDTO);
+        
+        // Check the contents
+        assertEquals(1, transitionContents.size());
+        MatrixMarkdown transitionMarkdown = new MatrixMarkdown(assertInstanceOf(McpSchema.TextContent.class, transitionContents.get(0)).text());
+        assertEquals("Parked →transition", related(transitionMarkdown, (INamedElement) initialPseudostate.getModel()));
+        assertEquals("Driving →transition", related(transitionMarkdown, (INamedElement) parked.getModel()));
+        assertEquals("Parked →transition", related(transitionMarkdown, (INamedElement) driving.getModel()));
+        assertEquals("3", transitionMarkdown.item("Summary", "Relationships matching the criteria"));
+        
+        // Create input DTO
+        RelationshipMatrixDTO stateInputDTO = new RelationshipMatrixDTO(
+            new MatrixRowCriteriaDTO(List.of(car.getId()), true, List.of("State"), List.of()),
+            new MatrixColumnCriteriaDTO(List.of(), true, List.of(), List.of()),
+            List.of(SATISFY),
+            MatrixDirection.BOTH,
+            MatrixShowElements.ALL,
+            false,
+            false,
+            false);
+        
+        // ----------------------------------------
+        // Call retrieveRelationshipMatrix()
+        // ----------------------------------------
+        List<McpSchema.Content> stateContents = TestSupport.instance().invokeToolMethodReturningContents(
+            retrieveRelationshipMatrix,
+            tool,
+            stateInputDTO);
+        
+        // Check the contents
+        assertEquals(1, stateContents.size());
+        MatrixMarkdown stateMarkdown = new MatrixMarkdown(assertInstanceOf(McpSchema.TextContent.class, stateContents.get(0)).text());
         // A state has no owner, and belongs to Car, which the diagram it is drawn on belongs to
-        assertEquals(List.of("Driving", "Parked"), rowNames(axis(types("State"), car)));
-        assertEquals(List.of("Design"), names(matrix(vertexAxis, vertexAxis, List.of(TRANSITION), MatrixDirection.BOTH, MatrixShowElements.ALL, false, true, false), "Rows"));
-        assertFalse(rowNames(axis(types())).contains("Parked"), "a state is taken only when elementTypes names its type");
+        assertEquals(List.of("Driving", "Parked"), names(stateMarkdown, "Rows"));
+        
+        // Create input DTO
+        RelationshipMatrixDTO groupedByPackageInputDTO = new RelationshipMatrixDTO(
+            new MatrixRowCriteriaDTO(List.of(stateMachineDiagram.getId()), true, List.of("State", "Pseudostate"), List.of()),
+            new MatrixColumnCriteriaDTO(List.of(stateMachineDiagram.getId()), true, List.of("State", "Pseudostate"), List.of()),
+            List.of(TRANSITION),
+            MatrixDirection.BOTH,
+            MatrixShowElements.ALL,
+            false,
+            true,
+            false);
+        
+        // ----------------------------------------
+        // Call retrieveRelationshipMatrix()
+        // ----------------------------------------
+        List<McpSchema.Content> groupedByPackageContents = TestSupport.instance().invokeToolMethodReturningContents(
+            retrieveRelationshipMatrix,
+            tool,
+            groupedByPackageInputDTO);
+        
+        // Check the contents
+        assertEquals(1, groupedByPackageContents.size());
+        MatrixMarkdown groupedByPackageMarkdown = new MatrixMarkdown(assertInstanceOf(McpSchema.TextContent.class, groupedByPackageContents.get(0)).text());
+        assertEquals(List.of("Design"), names(groupedByPackageMarkdown, "Rows"));
+        
+        // Create input DTO
+        RelationshipMatrixDTO everythingInputDTO = new RelationshipMatrixDTO(
+            new MatrixRowCriteriaDTO(List.of(), true, List.of(), List.of()),
+            new MatrixColumnCriteriaDTO(List.of(), true, List.of(), List.of()),
+            List.of(SATISFY),
+            MatrixDirection.BOTH,
+            MatrixShowElements.ALL,
+            false,
+            false,
+            false);
+        
+        // ----------------------------------------
+        // Call retrieveRelationshipMatrix()
+        // ----------------------------------------
+        List<McpSchema.Content> everythingContents = TestSupport.instance().invokeToolMethodReturningContents(
+            retrieveRelationshipMatrix,
+            tool,
+            everythingInputDTO);
+        
+        // Check the contents
+        assertEquals(1, everythingContents.size());
+        MatrixMarkdown everythingMarkdown = new MatrixMarkdown(assertInstanceOf(McpSchema.TextContent.class, everythingContents.get(0)).text());
+        assertFalse(names(everythingMarkdown, "Rows").contains("Parked"), "a state is taken only when elementTypes names its type");
     }
     
     @Test
     void retrieveRelationshipMatrix_ok_showsTheFlowsBetweenActivityNodes() throws Exception {
-        INamedElement[] nodes = new INamedElement[3];
-        INamedElement[] diagrams = new INamedElement[1];
-        edit(basic -> {
-            ActivityDiagramEditor editor = projectAccessor.getDiagramEditorFactory().getActivityDiagramEditor();
-            IActivityDiagram brakingFlow = editor.createActivityDiagram(design, "Braking flow");
-            editor.setDiagram(brakingFlow);
-            INodePresentation start = editor.createInitialNode("start", new Point2D.Double(0, 0));
-            INodePresentation press = editor.createAction("Press pedal", new Point2D.Double(0, 100));
-            INodePresentation apply = editor.createAction("Apply brake", new Point2D.Double(0, 200));
-            editor.createFlow(start, press);
-            editor.createFlow(press, apply);
-            nodes[0] = (INamedElement) start.getModel();
-            nodes[1] = (INamedElement) press.getModel();
-            nodes[2] = (INamedElement) apply.getModel();
-            diagrams[0] = brakingFlow;
-        });
-        Axis nodeAxis = axis(types("Action", "ControlNode"), diagrams[0]);
+        // Create activity diagram
+        ActivityDiagramEditor activityDiagramEditor = projectAccessor.getDiagramEditorFactory().getActivityDiagramEditor();
+        IActivityDiagram activityDiagram = transactionSupport.call(() ->
+            activityDiagramEditor.createActivityDiagram(design, "Braking flow"));
+        activityDiagramEditor.setDiagram(activityDiagram);
         
-        MatrixMarkdown markdown = matrix(nodeAxis, nodeAxis, List.of(FLOW), MatrixDirection.ROW_TO_COLUMN, MatrixShowElements.ALL, false);
+        // Create initial node
+        INodePresentation initialNode = transactionSupport.call(() -> activityDiagramEditor.createInitialNode("start", new Point2D.Double(0, 0)));
         
-        // Check output Markdown
-        assertEquals("Press pedal →flow", related(markdown, nodes[0]));
-        assertEquals("Apply brake →flow", related(markdown, nodes[1]));
-        assertEquals("", related(markdown, nodes[2]));
+        // Create actions
+        INodePresentation pressPedal = transactionSupport.call(() -> activityDiagramEditor.createAction("Press pedal", new Point2D.Double(0, 100)));
+        INodePresentation applyBrake = transactionSupport.call(() -> activityDiagramEditor.createAction("Apply brake", new Point2D.Double(0, 200)));
         
+        // Create flows
+        transactionSupport.call(() -> activityDiagramEditor.createFlow(initialNode, pressPedal));
+        transactionSupport.call(() -> activityDiagramEditor.createFlow(pressPedal, applyBrake));
+        
+        // Create input DTO
+        RelationshipMatrixDTO flowInputDTO = new RelationshipMatrixDTO(
+            new MatrixRowCriteriaDTO(List.of(activityDiagram.getId()), true, List.of("Action", "ControlNode"), List.of()),
+            new MatrixColumnCriteriaDTO(List.of(activityDiagram.getId()), true, List.of("Action", "ControlNode"), List.of()),
+            List.of(FLOW),
+            MatrixDirection.ROW_TO_COLUMN,
+            MatrixShowElements.ALL,
+            false,
+            false,
+            false);
+        
+        // ----------------------------------------
+        // Call retrieveRelationshipMatrix()
+        // ----------------------------------------
+        List<McpSchema.Content> flowContents = TestSupport.instance().invokeToolMethodReturningContents(
+            retrieveRelationshipMatrix,
+            tool,
+            flowInputDTO);
+        
+        // Check the contents
+        assertEquals(1, flowContents.size());
+        MatrixMarkdown flowMarkdown = new MatrixMarkdown(assertInstanceOf(McpSchema.TextContent.class, flowContents.get(0)).text());
+        assertEquals("Press pedal →flow", related(flowMarkdown, (INamedElement) initialNode.getModel()));
+        assertEquals("Apply brake →flow", related(flowMarkdown, (INamedElement) pressPedal.getModel()));
+        assertEquals("", related(flowMarkdown, (INamedElement) applyBrake.getModel()));
+        
+        // Create input DTO
+        RelationshipMatrixDTO actionInputDTO = new RelationshipMatrixDTO(
+            new MatrixRowCriteriaDTO(List.of(design.getId()), false, List.of("Action"), List.of()),
+            new MatrixColumnCriteriaDTO(List.of(), true, List.of(), List.of()),
+            List.of(SATISFY),
+            MatrixDirection.BOTH,
+            MatrixShowElements.ALL,
+            false,
+            false,
+            false);
+        
+        // ----------------------------------------
+        // Call retrieveRelationshipMatrix()
+        // ----------------------------------------
+        List<McpSchema.Content> actionContents = TestSupport.instance().invokeToolMethodReturningContents(
+            retrieveRelationshipMatrix,
+            tool,
+            actionInputDTO);
+        
+        // Check the contents
+        assertEquals(1, actionContents.size());
+        MatrixMarkdown actionMarkdown = new MatrixMarkdown(assertInstanceOf(McpSchema.TextContent.class, actionContents.get(0)).text());
         // An action has no owner, and belongs to the package Design, which the diagram it is drawn on belongs to
-        assertEquals(List.of("Apply brake", "Press pedal"), rowNames(axis(types("Action"), design).withoutNestedElements()));
+        assertEquals(List.of("Apply brake", "Press pedal"), names(actionMarkdown, "Rows"));
     }
     
     @Test
     void retrieveRelationshipMatrix_ok_showsTheConnectorsBetweenPartsAndPorts() throws Exception {
-        INamedElement[] elements = new INamedElement[5];
-        edit(basic -> {
-            IClass hub = basic.createClass(design, "Hub");
-            IClass rotor = basic.createClass(design, "Rotor");
-            IClass shoe = basic.createClass(design, "Shoe");
-            IAttribute rotorPart = composition(basic, hub, rotor, "rotor").getMemberEnds()[1];
-            IAttribute shoePart = composition(basic, hub, shoe, "shoe").getMemberEnds()[1];
-            IPort out = basic.createPort(rotor, "out");
-            CompositeStructureModelEditor editor = projectAccessor.getModelEditorFactory().getCompositeStructureModelEditor();
-            editor.createConnector(rotorPart, null, shoePart, null);
-            editor.createConnector(rotorPart, out, shoePart, null);
-            elements[0] = hub;
-            elements[1] = rotor;
-            elements[2] = rotorPart;
-            elements[3] = shoePart;
-            elements[4] = out;
-        });
-        Axis partsAndPorts = axis(types("Attribute", "Port"), elements[0], elements[1]);
+        // Create classes
+        BasicModelEditor basicModelEditor = projectAccessor.getModelEditorFactory().getBasicModelEditor();
+        IClass hub = transactionSupport.call(() -> basicModelEditor.createClass(design, "Hub"));
+        IClass rotor = transactionSupport.call(() -> basicModelEditor.createClass(design, "Rotor"));
+        IClass shoe = transactionSupport.call(() -> basicModelEditor.createClass(design, "Shoe"));
         
-        MatrixMarkdown markdown = matrix(partsAndPorts, partsAndPorts, List.of(CONNECTOR), MatrixDirection.ROW_TO_COLUMN, MatrixShowElements.ALL, false);
+        // Create parts
+        IAttribute rotorPart = transactionSupport.call(() -> composition(basicModelEditor, hub, rotor, "rotor").getMemberEnds()[1]);
+        IAttribute shoePart = transactionSupport.call(() -> composition(basicModelEditor, hub, shoe, "shoe").getMemberEnds()[1]);
         
-        // Check output Markdown
+        // Create port
+        IPort out = transactionSupport.call(() -> basicModelEditor.createPort(rotor, "out"));
+        
+        // Create connectors
+        CompositeStructureModelEditor compositeStructureModelEditor = projectAccessor.getModelEditorFactory().getCompositeStructureModelEditor();
+        transactionSupport.call(() -> compositeStructureModelEditor.createConnector(rotorPart, null, shoePart, null));
+        transactionSupport.call(() -> compositeStructureModelEditor.createConnector(rotorPart, out, shoePart, null));
+        
+        // Create input DTO
+        RelationshipMatrixDTO inputDTO = new RelationshipMatrixDTO(
+            new MatrixRowCriteriaDTO(List.of(hub.getId(), rotor.getId()), true, List.of("Attribute", "Port"), List.of()),
+            new MatrixColumnCriteriaDTO(List.of(hub.getId(), rotor.getId()), true, List.of("Attribute", "Port"), List.of()),
+            List.of(CONNECTOR),
+            MatrixDirection.ROW_TO_COLUMN,
+            MatrixShowElements.ALL,
+            false,
+            false,
+            false);
+        
+        // ----------------------------------------
+        // Call retrieveRelationshipMatrix()
+        // ----------------------------------------
+        List<McpSchema.Content> contents = TestSupport.instance().invokeToolMethodReturningContents(
+            retrieveRelationshipMatrix,
+            tool,
+            inputDTO);
+        
+        // Check the contents
+        assertEquals(1, contents.size());
+        MatrixMarkdown markdown = new MatrixMarkdown(assertInstanceOf(McpSchema.TextContent.class, contents.get(0)).text());
         // A connector has no direction, and its end on a port is the port rather than the part
-        assertEquals("shoe —connector", related(markdown, elements[2]));
-        assertEquals("rotor —connector; out —connector", related(markdown, elements[3]));
-        assertEquals("shoe —connector", related(markdown, elements[4]));
+        assertEquals("shoe —connector", related(markdown, rotorPart));
+        assertEquals("rotor —connector; out —connector", related(markdown, shoePart));
+        assertEquals("shoe —connector", related(markdown, out));
         assertEquals("2", markdown.item("Summary", "Relationships matching the criteria"));
     }
     
     @Test
     void retrieveRelationshipMatrix_ok_showsTheLinksBetweenInstanceSpecifications() throws Exception {
-        INamedElement[] instances = new INamedElement[2];
-        edit(basic -> {
-            ClassDiagramEditor editor = projectAccessor.getDiagramEditorFactory().getClassDiagramEditor();
-            editor.setDiagram(brakeOverview);
-            INodePresentation frontWheel = editor.createInstanceSpecification("frontWheel", new Point2D.Double(0, 300));
-            INodePresentation frontBrake = editor.createInstanceSpecification("frontBrake", new Point2D.Double(300, 300));
-            ILinkPresentation link = editor.createInstanceSpecificationLink(frontWheel, frontBrake);
+        // Create instance specifications
+        ClassDiagramEditor classDiagramEditor = projectAccessor.getDiagramEditorFactory().getClassDiagramEditor();
+        classDiagramEditor.setDiagram(brakeOverview);
+        INodePresentation frontWheel = transactionSupport.call(() -> classDiagramEditor.createInstanceSpecification("frontWheel", new Point2D.Double(0, 300)));
+        INodePresentation frontBrake = transactionSupport.call(() -> classDiagramEditor.createInstanceSpecification("frontBrake", new Point2D.Double(300, 300)));
+        
+        // Create link
+        transactionSupport.run(() -> {
+            ILinkPresentation link = classDiagramEditor.createInstanceSpecificationLink(frontWheel, frontBrake);
             ((ILink) link.getModel()).getMemberEnds()[1].setNavigability("Navigable");
-            instances[0] = (INamedElement) frontWheel.getModel();
-            instances[1] = (INamedElement) frontBrake.getModel();
         });
-        Axis instanceAxis = axis(types("InstanceSpecification"));
         
-        MatrixMarkdown markdown = matrix(instanceAxis, instanceAxis, List.of(LINK), MatrixDirection.ROW_TO_COLUMN, MatrixShowElements.ALL, false);
+        // Create input DTO
+        RelationshipMatrixDTO rowToColumnInputDTO = new RelationshipMatrixDTO(
+            new MatrixRowCriteriaDTO(List.of(), true, List.of("InstanceSpecification"), List.of()),
+            new MatrixColumnCriteriaDTO(List.of(), true, List.of("InstanceSpecification"), List.of()),
+            List.of(LINK),
+            MatrixDirection.ROW_TO_COLUMN,
+            MatrixShowElements.ALL,
+            false,
+            false,
+            false);
         
-        // Check output Markdown
+        // ----------------------------------------
+        // Call retrieveRelationshipMatrix()
+        // ----------------------------------------
+        List<McpSchema.Content> rowToColumnContents = TestSupport.instance().invokeToolMethodReturningContents(
+            retrieveRelationshipMatrix,
+            tool,
+            rowToColumnInputDTO);
+        
+        // Check the contents
+        assertEquals(1, rowToColumnContents.size());
+        MatrixMarkdown rowToColumnMarkdown = new MatrixMarkdown(assertInstanceOf(McpSchema.TextContent.class, rowToColumnContents.get(0)).text());
         // The link goes the way its navigable end does, as an association does
-        assertEquals("frontBrake →link", related(markdown, instances[0]));
-        assertEquals("", related(markdown, instances[1]));
-        assertEquals("frontWheel ←link", related(matrix(instanceAxis, instanceAxis, List.of(LINK), MatrixDirection.COLUMN_TO_ROW, MatrixShowElements.ALL, false), instances[1]));
+        assertEquals("frontBrake →link", related(rowToColumnMarkdown, (INamedElement) frontWheel.getModel()));
+        assertEquals("", related(rowToColumnMarkdown, (INamedElement) frontBrake.getModel()));
+        
+        // Create input DTO
+        RelationshipMatrixDTO columnToRowInputDTO = new RelationshipMatrixDTO(
+            new MatrixRowCriteriaDTO(List.of(), true, List.of("InstanceSpecification"), List.of()),
+            new MatrixColumnCriteriaDTO(List.of(), true, List.of("InstanceSpecification"), List.of()),
+            List.of(LINK),
+            MatrixDirection.COLUMN_TO_ROW,
+            MatrixShowElements.ALL,
+            false,
+            false,
+            false);
+        
+        // ----------------------------------------
+        // Call retrieveRelationshipMatrix()
+        // ----------------------------------------
+        List<McpSchema.Content> columnToRowContents = TestSupport.instance().invokeToolMethodReturningContents(
+            retrieveRelationshipMatrix,
+            tool,
+            columnToRowInputDTO);
+        
+        // Check the contents
+        assertEquals(1, columnToRowContents.size());
+        MatrixMarkdown columnToRowMarkdown = new MatrixMarkdown(assertInstanceOf(McpSchema.TextContent.class, columnToRowContents.get(0)).text());
+        assertEquals("frontWheel ←link", related(columnToRowMarkdown, (INamedElement) frontBrake.getModel()));
     }
     
     @Test
     void retrieveRelationshipMatrix_ok_showsTheERRelationshipsFromTheParentToTheChild() throws Exception {
-        INamedElement[] entities = new INamedElement[2];
-        edit(basic -> {
-            ERModelEditor editor = projectAccessor.getModelEditorFactory().getERModelEditor();
-            IERModel erModel = editor.createERModel(projectAccessor.getProject(), "ER Model");
-            IERSchema schema = erModel.getSchemata()[0];
-            IEREntity customer = editor.createEREntity(schema, "Customer", "CUSTOMER");
-            IEREntity order = editor.createEREntity(schema, "Order", "ORDER");
-            editor.createNonIdentifyingRelationship(customer, order, "places", "PLACES");
-            entities[0] = customer;
-            entities[1] = order;
-        });
-        Axis entityAxis = axis(types("EREntity"));
+        // Create ER model
+        ERModelEditor erModelEditor = projectAccessor.getModelEditorFactory().getERModelEditor();
+        IERModel erModel = transactionSupport.call(() -> erModelEditor.createERModel(projectAccessor.getProject(), "ER Model"));
         
-        MatrixMarkdown markdown = matrix(entityAxis, entityAxis, List.of(ER_RELATIONSHIP), MatrixDirection.BOTH, MatrixShowElements.ALL, false);
+        // Get ER schema
+        IERSchema erSchema = erModel.getSchemata()[0];
         
-        // Check output Markdown
-        assertEquals("Order →er_relationship", related(markdown, entities[0]));
-        assertEquals("Customer ←er_relationship", related(markdown, entities[1]));
+        // Create ER entities
+        IEREntity customer = transactionSupport.call(() -> erModelEditor.createEREntity(erSchema, "Customer", "CUSTOMER"));
+        IEREntity order = transactionSupport.call(() -> erModelEditor.createEREntity(erSchema, "Order", "ORDER"));
+        
+        // Create ER relationship
+        transactionSupport.call(() -> erModelEditor.createNonIdentifyingRelationship(customer, order, "places", "PLACES"));
+        
+        // Create input DTO
+        RelationshipMatrixDTO inputDTO = new RelationshipMatrixDTO(
+            new MatrixRowCriteriaDTO(List.of(), true, List.of("EREntity"), List.of()),
+            new MatrixColumnCriteriaDTO(List.of(), true, List.of("EREntity"), List.of()),
+            List.of(ER_RELATIONSHIP),
+            MatrixDirection.BOTH,
+            MatrixShowElements.ALL,
+            false,
+            false,
+            false);
+        
+        // ----------------------------------------
+        // Call retrieveRelationshipMatrix()
+        // ----------------------------------------
+        List<McpSchema.Content> contents = TestSupport.instance().invokeToolMethodReturningContents(
+            retrieveRelationshipMatrix,
+            tool,
+            inputDTO);
+        
+        // Check the contents
+        assertEquals(1, contents.size());
+        MatrixMarkdown markdown = new MatrixMarkdown(assertInstanceOf(McpSchema.TextContent.class, contents.get(0)).text());
+        assertEquals("Order →er_relationship", related(markdown, customer));
+        assertEquals("Customer ←er_relationship", related(markdown, order));
         assertEquals("1", markdown.item("Summary", "Relationships matching the criteria"));
     }
 }

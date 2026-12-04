@@ -15,6 +15,8 @@ import com.change_vision.jude.api.inf.editor.BasicModelEditor;
 import com.change_vision.jude.api.inf.editor.SequenceDiagramEditor;
 import com.change_vision.jude.api.inf.model.ICombinedFragment;
 import com.change_vision.jude.api.inf.model.IInteractionOperand;
+import com.change_vision.jude.api.inf.model.INamedElement;
+import com.change_vision.jude.api.inf.model.ISequenceDiagram;
 import com.change_vision.jude.api.inf.presentation.ILinkPresentation;
 import com.change_vision.jude.api.inf.presentation.INodePresentation;
 import com.change_vision.jude.api.inf.presentation.IPresentation;
@@ -24,8 +26,11 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import java.awt.geom.Point2D;
 import java.lang.reflect.Method;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -282,32 +287,80 @@ public class CombinedFragmentToolTest {
     }
     
     @Test
-    void setHeightOfInteractionOperand_ok_2() throws Exception {
+    void setHeightOfInteractionOperand_ng_lastOperand() throws Exception {
         // Get combined fragment
         ICombinedFragment combinedFragment = (ICombinedFragment) TestSupport.instance().getNamedElementByClassAndName(
             ICombinedFragment.class,
             "");
+        INodePresentation combinedFragmentPresentation = (INodePresentation) combinedFragment.getPresentations()[0];
+        List<List<String>> recordBefore = record(combinedFragment);
+        double lastOperandHeightBefore = operandHeight(combinedFragment, 3);
+        double combinedFragmentHeightBefore = combinedFragmentPresentation.getHeight();
         
         // Create input DTO
         InteractionOperandIndexWithHeightDTO inputDTO = new InteractionOperandIndexWithHeightDTO(
-            combinedFragment.getPresentations()[0].getID(),
+            combinedFragmentPresentation.getID(),
             3,
             120);
         
         // ----------------------------------------
         // Call setHeightOfInteractionOperand()
         // ----------------------------------------
-        NodePresentationDTO outputDTO = TestSupport.instance().invokeToolMethodReturningDto(
-            setHeightOfInteractionOperand,
-            tool,
-            inputDTO,
-            NodePresentationDTO.class);
+        Exception exception = assertThrows(Exception.class, () -> {
+            TestSupport.instance().invokeToolMethodReturningDto(
+                setHeightOfInteractionOperand,
+                tool,
+                inputDTO,
+                NodePresentationDTO.class);
+        });
         
-        // Check output DTO
-        assertNotNull(outputDTO);
+        // Check that the exception tells that the height of the last operand cannot be set
+        assertTrue(exception.getCause().getMessage().contains("last one"));
         
-        // Check height of the interaction operand after setting
-        assertEquals(120, operandHeight(combinedFragment, 3));
+        // Check that nothing was changed, Astah's record of what the operands hold above all
+        assertEquals(recordBefore, record(combinedFragment));
+        assertEquals(lastOperandHeightBefore, operandHeight(combinedFragment, 3));
+        assertEquals(combinedFragmentHeightBefore, combinedFragmentPresentation.getHeight());
+    }
+    
+    @Test
+    void setHeightOfInteractionOperand_ng_onlyOperandOfOpt() throws Exception {
+        // Create combined fragment
+        SequenceDiagramEditor sequenceDiagramEditor = projectAccessor.getDiagramEditorFactory().getSequenceDiagramEditor();
+        INodePresentation combinedFragmentPresentation = transactionSupport.call(() -> {
+            ISequenceDiagram diagram = sequenceDiagramEditor.createSequenceDiagram(projectAccessor.getProject(), "OptTarget");
+            sequenceDiagramEditor.setDiagram(diagram);
+            sequenceDiagramEditor.createLifeline("a", 50);
+            sequenceDiagramEditor.createLifeline("b", 250);
+            return sequenceDiagramEditor.createCombinedFragment("", "opt", new Point2D.Double(20, 100), 380, 120);
+        });
+        ICombinedFragment combinedFragment = (ICombinedFragment) combinedFragmentPresentation.getModel();
+        List<List<String>> recordBefore = record(combinedFragment);
+        double combinedFragmentHeightBefore = combinedFragmentPresentation.getHeight();
+        
+        // Create input DTO
+        InteractionOperandIndexWithHeightDTO inputDTO = new InteractionOperandIndexWithHeightDTO(
+            combinedFragmentPresentation.getID(),
+            1,
+            120);
+        
+        // ----------------------------------------
+        // Call setHeightOfInteractionOperand()
+        // ----------------------------------------
+        Exception exception = assertThrows(Exception.class, () -> {
+            TestSupport.instance().invokeToolMethodReturningDto(
+                setHeightOfInteractionOperand,
+                tool,
+                inputDTO,
+                NodePresentationDTO.class);
+        });
+        
+        // Check that the exception tells that the height of the last operand cannot be set
+        assertTrue(exception.getCause().getMessage().contains("last one"));
+        
+        // Check that nothing was changed
+        assertEquals(recordBefore, record(combinedFragment));
+        assertEquals(combinedFragmentHeightBefore, combinedFragmentPresentation.getHeight());
     }
     
     @Test
@@ -346,7 +399,7 @@ public class CombinedFragmentToolTest {
             ICombinedFragment.class,
             "");
         
-        // Draw a message in the first interaction operand, 50 below its top
+        // Draw message
         drawMessageInFirstOperand(combinedFragment, 50);
         
         // Create input DTO
@@ -387,11 +440,13 @@ public class CombinedFragmentToolTest {
         // ----------------------------------------
         // Call setHeightOfInteractionOperand()
         // ----------------------------------------
-        assertThrows(Exception.class, () -> TestSupport.instance().invokeToolMethodReturningDto(
-            setHeightOfInteractionOperand,
-            tool,
-            inputDTO,
-            NodePresentationDTO.class));
+        assertThrows(Exception.class, () -> {
+            TestSupport.instance().invokeToolMethodReturningDto(
+                setHeightOfInteractionOperand,
+                tool,
+                inputDTO,
+                NodePresentationDTO.class);
+        });
     }
     
     @Test
@@ -410,11 +465,13 @@ public class CombinedFragmentToolTest {
         // ----------------------------------------
         // Call setHeightOfInteractionOperand()
         // ----------------------------------------
-        assertThrows(Exception.class, () -> TestSupport.instance().invokeToolMethodReturningDto(
-            setHeightOfInteractionOperand,
-            tool,
-            inputDTO,
-            NodePresentationDTO.class));
+        assertThrows(Exception.class, () -> {
+            TestSupport.instance().invokeToolMethodReturningDto(
+                setHeightOfInteractionOperand,
+                tool,
+                inputDTO,
+                NodePresentationDTO.class);
+        });
     }
     
     @Test
@@ -433,11 +490,13 @@ public class CombinedFragmentToolTest {
         // ----------------------------------------
         // Call setHeightOfInteractionOperand()
         // ----------------------------------------
-        assertThrows(Exception.class, () -> TestSupport.instance().invokeToolMethodReturningDto(
-            setHeightOfInteractionOperand,
-            tool,
-            inputDTO,
-            NodePresentationDTO.class));
+        assertThrows(Exception.class, () -> {
+            TestSupport.instance().invokeToolMethodReturningDto(
+                setHeightOfInteractionOperand,
+                tool,
+                inputDTO,
+                NodePresentationDTO.class);
+        });
     }
     
     @Test
@@ -456,11 +515,13 @@ public class CombinedFragmentToolTest {
         // ----------------------------------------
         // Call setHeightOfInteractionOperand()
         // ----------------------------------------
-        assertThrows(Exception.class, () -> TestSupport.instance().invokeToolMethodReturningDto(
-            setHeightOfInteractionOperand,
-            tool,
-            inputDTO,
-            NodePresentationDTO.class));
+        assertThrows(Exception.class, () -> {
+            TestSupport.instance().invokeToolMethodReturningDto(
+                setHeightOfInteractionOperand,
+                tool,
+                inputDTO,
+                NodePresentationDTO.class);
+        });
     }
     
     @Test
@@ -482,11 +543,13 @@ public class CombinedFragmentToolTest {
         // ----------------------------------------
         // Call setHeightOfInteractionOperand()
         // ----------------------------------------
-        assertThrows(Exception.class, () -> TestSupport.instance().invokeToolMethodReturningDto(
-            setHeightOfInteractionOperand,
-            tool,
-            inputDTO,
-            NodePresentationDTO.class));
+        assertThrows(Exception.class, () -> {
+            TestSupport.instance().invokeToolMethodReturningDto(
+                setHeightOfInteractionOperand,
+                tool,
+                inputDTO,
+                NodePresentationDTO.class);
+        });
         
         // Check that the combined fragment is left as it was
         assertEquals(operandHeightBefore, operandHeight(combinedFragment, 1));
@@ -501,7 +564,7 @@ public class CombinedFragmentToolTest {
             "");
         INodePresentation combinedFragmentPresentation = (INodePresentation) combinedFragment.getPresentations()[0];
         
-        // Draw a message in the first interaction operand, 50 below its top
+        // Draw message
         ILinkPresentation message = drawMessageInFirstOperand(combinedFragment, 50);
         double firstOperandHeightBefore = operandHeight(combinedFragment, 1);
         double secondOperandHeightBefore = operandHeight(combinedFragment, 2);
@@ -517,11 +580,13 @@ public class CombinedFragmentToolTest {
         // ----------------------------------------
         // Call setHeightOfInteractionOperand()
         // ----------------------------------------
-        Exception exception = assertThrows(Exception.class, () -> TestSupport.instance().invokeToolMethodReturningDto(
-            setHeightOfInteractionOperand,
-            tool,
-            inputDTO,
-            NodePresentationDTO.class));
+        Exception exception = assertThrows(Exception.class, () -> {
+            TestSupport.instance().invokeToolMethodReturningDto(
+                setHeightOfInteractionOperand,
+                tool,
+                inputDTO,
+                NodePresentationDTO.class);
+        });
         
         // Check that the exception tells that Astah did not apply the height
         assertTrue(exception.getCause().getMessage().contains("did not apply"));
@@ -549,11 +614,13 @@ public class CombinedFragmentToolTest {
         // ----------------------------------------
         // Call setHeightOfInteractionOperand()
         // ----------------------------------------
-        assertThrows(Exception.class, () -> TestSupport.instance().invokeToolMethodReturningDto(
-            setHeightOfInteractionOperand,
-            tool,
-            inputDTO,
-            NodePresentationDTO.class));
+        assertThrows(Exception.class, () -> {
+            TestSupport.instance().invokeToolMethodReturningDto(
+                setHeightOfInteractionOperand,
+                tool,
+                inputDTO,
+                NodePresentationDTO.class);
+        });
     }
     
     @Test
@@ -563,7 +630,7 @@ public class CombinedFragmentToolTest {
             ICombinedFragment.class,
             "");
         
-        // Get a node presentation on the same diagram that does not draw a combined fragment
+        // Get node presentation
         INodePresentation notCombinedFragmentPresentation = null;
         for (IPresentation presentation : combinedFragment.getPresentations()[0].getDiagram().getPresentations()) {
             if (presentation instanceof INodePresentation
@@ -583,16 +650,28 @@ public class CombinedFragmentToolTest {
         // ----------------------------------------
         // Call setHeightOfInteractionOperand()
         // ----------------------------------------
-        assertThrows(Exception.class, () -> TestSupport.instance().invokeToolMethodReturningDto(
-            setHeightOfInteractionOperand,
-            tool,
-            inputDTO,
-            NodePresentationDTO.class));
+        assertThrows(Exception.class, () -> {
+            TestSupport.instance().invokeToolMethodReturningDto(
+                setHeightOfInteractionOperand,
+                tool,
+                inputDTO,
+                NodePresentationDTO.class);
+        });
     }
     
     // The height the presentation of the combined fragment keeps for the given interaction operand (1-based index)
     private static double operandHeight(ICombinedFragment combinedFragment, int index) throws Exception {
         return Double.parseDouble(combinedFragment.getPresentations()[0].getProperty(PresentationPropertyUtil.createOperandLengthKey(index)));
+    }
+    
+    // Astah's record of what each interaction operand holds: the identifiers of its lifelines, and then those of its messages
+    private static List<List<String>> record(ICombinedFragment combinedFragment) {
+        List<List<String>> record = new ArrayList<>();
+        for (IInteractionOperand operand : combinedFragment.getInteractionOperands()) {
+            record.add(Arrays.stream(operand.getLifelines()).map(INamedElement::getId).sorted().toList());
+            record.add(Arrays.stream(operand.getMessages()).map(INamedElement::getId).sorted().toList());
+        }
+        return record;
     }
     
     // Draw a message between the two lifelines of the diagram, the given distance below the top of the first interaction operand

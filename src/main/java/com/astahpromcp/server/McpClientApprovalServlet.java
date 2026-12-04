@@ -23,7 +23,6 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Enumeration;
 import java.util.List;
@@ -86,14 +85,6 @@ public class McpClientApprovalServlet extends HttpServlet {
         }
         
         HttpServletRequest actualReq = req;
-        
-        // Some clients pass the session ID as a query parameter (legacy HTTP+SSE convention) instead of the Mcp-Session-Id header; normalize it so the transport can find the session
-        String sessionIdParam = req.getParameter("sessionId") != null
-                ? req.getParameter("sessionId")
-                : req.getParameter("session_id");
-        if (sessionIdParam != null && !sessionIdParam.isBlank() && req.getHeader(HttpHeaders.MCP_SESSION_ID) == null) {
-            actualReq = new SessionHeaderInjectingRequestWrapper(req, sessionIdParam.trim());
-        }
         
         RequestContext context = RequestContext.from(actualReq);
         
@@ -378,43 +369,6 @@ public class McpClientApprovalServlet extends HttpServlet {
         // The connection as the approval of an initialize sees it
         ApprovalRequest approvalRequest() {
             return new ApprovalRequest(remoteAddress, remoteHost, remotePort, localPort, userAgent);
-        }
-    }
-    
-    // Presents the session ID from a query parameter as the Mcp-Session-Id header
-    private static final class SessionHeaderInjectingRequestWrapper extends HttpServletRequestWrapper {
-        
-        private final String sessionId;
-        
-        SessionHeaderInjectingRequestWrapper(HttpServletRequest request, String sessionId) {
-            super(request);
-            this.sessionId = sessionId;
-        }
-        
-        @Override
-        public String getHeader(String name) {
-            if (HttpHeaders.MCP_SESSION_ID.equalsIgnoreCase(name)) {
-                return sessionId;
-            }
-            return super.getHeader(name);
-        }
-        
-        @Override
-        public Enumeration<String> getHeaders(String name) {
-            if (HttpHeaders.MCP_SESSION_ID.equalsIgnoreCase(name)) {
-                return Collections.enumeration(Collections.singletonList(sessionId));
-            }
-            return super.getHeaders(name);
-        }
-        
-        @Override
-        public Enumeration<String> getHeaderNames() {
-            List<String> names = new ArrayList<>(Collections.list(super.getHeaderNames()));
-            boolean hasSessionId = names.stream().anyMatch(HttpHeaders.MCP_SESSION_ID::equalsIgnoreCase);
-            if (!hasSessionId) {
-                names.add(HttpHeaders.MCP_SESSION_ID);
-            }
-            return Collections.enumeration(names);
         }
     }
     

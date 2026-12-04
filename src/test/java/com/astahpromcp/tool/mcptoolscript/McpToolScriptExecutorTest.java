@@ -148,7 +148,15 @@ public class McpToolScriptExecutorTest {
         assertTrue(result.ok(), result.errorMessage());
         assertEquals("60", result.value());
     }
-    
+
+    @Test
+    void execute_ok_endsEveryPrintedLineWithLf() {
+        McpToolScriptExecutor.Result result = executor().execute("print('a'); print('b');");
+
+        assertTrue(result.ok(), result.errorMessage());
+        assertEquals("a\nb\n", result.output());
+    }
+
     @Test
     void execute_ok_logsHowManyToolFunctionCallsTheRunMade() {
         Logger logger = (Logger) LoggerFactory.getLogger(McpToolScriptExecutor.class);
@@ -534,6 +542,54 @@ public class McpToolScriptExecutorTest {
         
         assertEquals("function", evaluate(
                 "try { tools = {}; } catch (e) {} typeof tools.get_class_info;"));
+    }
+    
+    @Test
+    void execute_ng_cannotReplaceTheDispatcherTheToolFunctionsCall() {
+        String standIn = "{ invoke: function () { return '{\"name\":\"not from the tool\"}'; } }";
+        
+        assertFalse(executor().execute("__astahToolDispatcher = " + standIn + ";").ok(),
+                "Replacing the dispatcher must stop the run");
+        // Through 'this', since strict mode refuses to delete a bare name before the script even runs
+        assertFalse(executor().execute("delete this.__astahToolDispatcher;").ok(),
+                "Deleting the dispatcher must stop the run");
+        assertFalse(executor().execute("__astahToolNamesJson = '[]';").ok(),
+                "Replacing the tool names must stop the run");
+        
+        // A script that catches the refusal and carries on is still answered by the real tool
+        assertEquals("Sample", evaluate(
+                "try { __astahToolDispatcher = " + standIn + "; } catch (e) {}"
+                        + " tools.get_class_info({ id: 'x' }).name;"));
+    }
+    
+    @Test
+    void execute_ok_removesObjectBindProperties() {
+        assertEquals("undefined", evaluate("typeof Object.bindProperties;"));
+        assertEquals("undefined", evaluate(
+                "try { Object.bindProperties = function () {}; } catch (e) {} typeof Object.bindProperties;"));
+    }
+    
+    @Test
+    void execute_ng_cannotCreateAFileThroughTheDispatcher(@TempDir Path tempDir) {
+        int attempt = 0;
+        for (String script : List.of(
+                // Reflection through the class of the dispatcher, which the ClassFilter refuses
+                "var loader = __astahToolDispatcher.getClass().getClassLoader();"
+                        + " var stringType = loader.loadClass('java.lang.String');"
+                        + " loader.loadClass('java.io.File').getConstructor(stringType).newInstance('%s').createNewFile();",
+                // The same through Object.bindProperties, which links members past every linker that is not Nashorn's own
+                "var type = Object.bindProperties({}, __astahToolDispatcher.getClass());"
+                        + " var loader = Object.bindProperties({}, type.getClassLoader());"
+                        + " var stringType = loader.loadClass('java.lang.String');"
+                        + " var fileType = Object.bindProperties({}, loader.loadClass('java.io.File'));"
+                        + " Object.bindProperties({}, fileType.getConstructor(stringType)).newInstance('%s').createNewFile();")) {
+            
+            Path canary = tempDir.resolve("canary-" + (++attempt) + ".txt");
+            String formatted = String.format(script, canary.toAbsolutePath().toString().replace('\\', '/'));
+            
+            assertFalse(executor().execute(formatted).ok(), "This should not have run: " + formatted);
+            assertFalse(Files.exists(canary), "A script created a file: " + formatted);
+        }
     }
     
     // Watches for the effect rather than for a name, so it still fires for an escape route nobody has thought of.

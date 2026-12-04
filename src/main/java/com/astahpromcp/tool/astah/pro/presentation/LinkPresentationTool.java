@@ -12,6 +12,7 @@ import com.astahpromcp.tool.astah.pro.presentation.inputdto.LinkPresentationWith
 import com.astahpromcp.tool.astah.pro.presentation.outputdto.LinkPresentationDTO;
 import com.astahpromcp.tool.astah.pro.presentation.outputdto.assembler.LinkPresentationDTOAssembler;
 import com.astahpromcp.tool.astah.pro.TransactionSupport;
+import com.change_vision.jude.api.inf.exception.InvalidEditingException;
 import com.change_vision.jude.api.inf.presentation.ILinkPresentation;
 import com.change_vision.jude.api.inf.presentation.IPresentation;
 import com.change_vision.jude.api.inf.presentation.PresentationPropertyConstants.Key;
@@ -73,6 +74,9 @@ public class LinkPresentationTool extends AstahToolProvider {
     }
     
     private Pair<LinkPresentationDTO, List<McpSchema.Content>> setAllPoints(LinkPresentationWithPointsDTO param) throws Exception {
+        if (param.drawPoints().size() < 2) {
+            throw new IllegalArgumentException("The draw points of a link presentation must be at least two, from a connection point inside the rectangle of one end to one inside the other: " + param.drawPoints().size());
+        }
         ILinkPresentation linkPresentation = astahProToolSupport.getLinkPresentation(param.targetLinkPresentationId());
         
         Point2D.Double[] pointArray = new Point2D.Double[param.drawPoints().size()];
@@ -85,7 +89,12 @@ public class LinkPresentationTool extends AstahToolProvider {
             try {
                 linkPresentation.setAllPoints(pointArray);
                 
-            } catch (Exception e) {
+            } catch (InvalidEditingException e) {
+                // Astah reports points given in the reverse of the order it holds them, and end points outside the rectangles of the two ends, with PARAMETER_ERROR_KEY.
+                if (!InvalidEditingException.PARAMETER_ERROR_KEY.equals(e.getKey())) {
+                    throw e;
+                }
+                
                 // Astah requires the points in the order it holds them internally, and for some link types (a generalization, for one) that order is the reverse of the source end to target end order reported for the link.
                 // Reversing a polyline draws the very same line, so the reversed array is retried rather than making the caller work out which order to send.
                 Point2D.Double[] reversedPointArray = new Point2D.Double[pointArray.length];
@@ -96,13 +105,21 @@ public class LinkPresentationTool extends AstahToolProvider {
                 try {
                     linkPresentation.setAllPoints(reversedPointArray);
                     
-                } catch (Exception reversedException) {
-                    // Both orders were tried, so the order is not what is wrong here.
-                    throw new RuntimeException(String.format(
-                        "%s The first and last points must be inside the rectangles of the two ends (%s and %s) of the link, not on their borders.",
-                        e.getMessage(),
-                        endLabelOf(linkPresentation.getSourceEnd()),
-                        endLabelOf(linkPresentation.getTargetEnd())), e);
+                } catch (InvalidEditingException reversedException) {
+                    if (!InvalidEditingException.PARAMETER_ERROR_KEY.equals(reversedException.getKey())) {
+                        throw reversedException;
+                    } else {
+                        // Both orders were tried, so the order is not what is wrong here.
+                        InvalidEditingException advised = new InvalidEditingException(
+                            e.getKey(),
+                            String.format(
+                                "%s The first and last points must be inside the rectangles of the two ends (%s and %s) of the link, not on their borders.",
+                                e.getMessage(),
+                                endLabelOf(linkPresentation.getSourceEnd()),
+                                endLabelOf(linkPresentation.getTargetEnd())));
+                        advised.initCause(e);
+                        throw advised;
+                    }
                 }
             }
         });

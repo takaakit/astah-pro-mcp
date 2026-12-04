@@ -151,12 +151,12 @@ public class ClassDiagramEditorToolTest {
             IAssociationClass.class,
             "AssociationClass0");
         
-        // Get source node presentation (class presentation)
+        // Get source node presentation
         INodePresentation sourceNodePresentation = (INodePresentation) TestSupport.instance().getPresentationByTypeAndLabel(
             "Class",
             "Foo");
         
-        // Get target node presentation (class presentation)
+        // Get target node presentation
         INodePresentation targetNodePresentation = (INodePresentation) TestSupport.instance().getPresentationByTypeAndLabel(
             "Class",
             "Bar");
@@ -248,7 +248,7 @@ public class ClassDiagramEditorToolTest {
             "Class",
             "Bar");
         
-        // Draw the same two classes on another class diagram
+        // Draw classes
         INodePresentation[] elsewhere = new TransactionSupport(projectAccessor.getTransactionManager()).call(() -> {
             ClassDiagramEditor classDiagramEditor = projectAccessor.getDiagramEditorFactory().getClassDiagramEditor();
             classDiagramEditor.setDiagram(classDiagramEditor.createClassDiagram(projectAccessor.getProject(), "Another Class Diagram"));
@@ -308,12 +308,12 @@ public class ClassDiagramEditorToolTest {
             "Class",
             "Bar");
         
-        // Get instance specification of Bar
+        // Get instance specification
         INodePresentation instanceSpecificationBar = (INodePresentation) TestSupport.instance().getPresentationByTypeAndLabel(
             "InstanceSpecification",
             "bar");
         
-        // Draw a class that is at neither end on the same class diagram
+        // Draw class
         INodePresentation classPresentationBaz = new TransactionSupport(projectAccessor.getTransactionManager()).call(() -> {
             IClass clazz = projectAccessor.getModelEditorFactory().getBasicModelEditor().createClass(projectAccessor.getProject(), "Baz");
             ClassDiagramEditor classDiagramEditor = projectAccessor.getDiagramEditorFactory().getClassDiagramEditor();
@@ -613,7 +613,7 @@ public class ClassDiagramEditorToolTest {
             IClass.class,
             "Bar");
         
-        // Create two instance specifications on another class diagram
+        // Create instance specifications
         DiagramDTO anotherClassDiagramDTO = TestSupport.instance().invokeToolMethodReturningDto(
             createClassDiagram,
             tool,

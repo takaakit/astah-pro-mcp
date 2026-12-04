@@ -27,11 +27,18 @@ import tools.jackson.databind.JsonNode;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Deque;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -213,6 +220,115 @@ public class CallableToolInfoToolTest {
         ToolManifest manifest = ToolManifest.load();
         
         return new McpToolScriptProviderFactory().createToolProviders(catalog, manifest, new AstahMcpToolScriptHost()).registry();
+    }
+    
+    // One name at a time covers every tool function; as many names as one call accepts, in registration order and in reverse, covers answers that share definitions between several entries.
+    private static List<List<String>> requestsOverTheCatalog(AstahToolRegistry registry) {
+        List<String> names = List.copyOf(registry.mcpToolScriptCallableNames());
+        List<String> reversed = new ArrayList<>(names);
+        Collections.reverse(reversed);
+        
+        List<List<String>> requests = new ArrayList<>();
+        names.forEach(name -> requests.add(List.of(name)));
+        for (List<String> order : List.of(names, reversed)) {
+            for (int from = 0; from < order.size(); from += McpServerConfig.CALLABLE_TOOL_INFO_MAX_NAMES) {
+                requests.add(order.subList(from, Math.min(from + McpServerConfig.CALLABLE_TOOL_INFO_MAX_NAMES, order.size())));
+            }
+        }
+        return requests;
+    }
+    
+    private static final String DEFS_PREFIX = "#/$defs/";
+    
+    private static final String ROOT_REF = "\"$ref\":\"#\"";
+    
+    // Every '$ref' in a schema
+    private static List<String> refsIn(Object schema) {
+        List<String> refs = new ArrayList<>();
+        Deque<Object> todo = new ArrayDeque<>();
+        todo.push(schema == null ? Map.of() : schema);
+        while (!todo.isEmpty()) {
+            Object node = todo.pop();
+            if (node instanceof Map<?, ?> map) {
+                map.forEach((key, value) -> {
+                    if ("$ref".equals(key) && value instanceof String ref) {
+                        refs.add(ref);
+                    } else if (value != null) {
+                        todo.push(value);
+                    }
+                });
+            } else if (node instanceof List<?> list) {
+                list.forEach(todo::push);
+            }
+        }
+        return refs;
+    }
+    
+    // The names of the shared definitions a result schema reaches, directly or through other definitions
+    private static Set<String> reachedFrom(CallableToolInfoListDTO answer, Map<String, Object> schema) {
+        Set<String> reached = new LinkedHashSet<>();
+        Deque<Object> todo = new ArrayDeque<>();
+        todo.push(schema);
+        while (!todo.isEmpty()) {
+            for (String ref : refsIn(todo.pop())) {
+                String name = ref.startsWith(DEFS_PREFIX) ? ref.substring(DEFS_PREFIX.length()) : null;
+                if (name != null && reached.add(name) && answer.defs().get(name) != null) {
+                    todo.push(answer.defs().get(name));
+                }
+            }
+        }
+        return reached;
+    }
+    
+    // The result schema of an entry put back together from the answer: the shared definitions it reaches go back into '$defs', and a definition of its root back to '#'
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> rebuilt(CallableToolInfoListDTO answer, CallableToolInfoDTO entry) {
+        Map<String, Object> schema = entry.outputSchema();
+        Set<String> reached = schema.containsKey("$defs") ? Set.of() : reachedFrom(answer, schema);
+        if (reached.isEmpty()) {
+            return schema;
+        }
+        
+        String rootText = JsonSupport.OBJ_MAPPER.writeValueAsString(schema);
+        String rootName = reached.stream()
+                .filter(name -> JsonSupport.OBJ_MAPPER.writeValueAsString(answer.defs().get(name)).equals(rootText))
+                .findFirst()
+                .orElse(null);
+        
+        Map<String, Object> definitions = new LinkedHashMap<>();
+        for (String name : reached) {
+            if (name.equals(rootName)) {
+                continue;
+            }
+            String text = JsonSupport.OBJ_MAPPER.writeValueAsString(answer.defs().get(name));
+            if (rootName != null) {
+                text = text.replace("\"$ref\":\"" + DEFS_PREFIX + rootName + "\"", ROOT_REF);
+            }
+            definitions.put(name, JsonSupport.OBJ_MAPPER.readValue(text, LinkedHashMap.class));
+        }
+        
+        Map<String, Object> rebuilt = new LinkedHashMap<>(schema);
+        rebuilt.put("$defs", definitions);
+        return rebuilt;
+    }
+    
+    // A tool function whose result schema is the given JSON text
+    private static ToolDefinition definitionReturning(String name, String outputSchema) {
+        McpSchema.Tool schema = McpSchema.Tool.builder(name, JsonSupport.MCP_JSON_MAPPER,
+                        "{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"}}}")
+                .description("Tool " + name)
+                .outputSchema(JsonSupport.MCP_JSON_MAPPER, outputSchema)
+                .build();
+        
+        return new ToolDefinition(schema, ToolDefinition.ResultKind.DTO, (exchange, request) -> ResponseSupport.success(Map.of("ok", true)));
+    }
+    
+    // A result schema that refers twice to the named definition, whose description runs to the given length
+    private static String schemaReferringTo(String definitionName, int descriptionChars) {
+        return "{\"type\":\"object\",\"properties\":{"
+                + "\"first\":{\"$ref\":\"" + DEFS_PREFIX + definitionName + "\"},"
+                + "\"second\":{\"$ref\":\"" + DEFS_PREFIX + definitionName + "\"}},"
+                + "\"$defs\":{\"" + definitionName + "\":{\"type\":\"object\",\"description\":\"" + "x".repeat(descriptionChars) + "\"}}}";
     }
     
     @Test
@@ -446,21 +562,118 @@ public class CallableToolInfoToolTest {
     }
     
     @Test
-    void getInfoOfToolsCallable_ok_carriesTheDeclaredSchemasUnchangedOverTheRealCatalog() {
+    void getInfoOfToolsCallable_ok_carriesTheDeclaredSchemasOverTheRealCatalog() {
         AstahToolRegistry registry = realRegistry();
         CallableToolInfoTool tool = new CallableToolInfoTool(registry);
         
-        for (String name : registry.mcpToolScriptCallableNames()) {
-            CallableToolInfoDTO entry = info(tool, List.of(name)).tools().get(0);
-            McpSchema.Tool declared = registry.find(name).toolSchema();
-            Map<String, Object> declaredOutput = declared.outputSchema() == null ? Map.of() : declared.outputSchema();
-            
-            // Compared as JSON text, so that the order of the keys has to match as well as the content
-            assertEquals(JsonSupport.OBJ_MAPPER.writeValueAsString(declared.inputSchema()), JsonSupport.OBJ_MAPPER.writeValueAsString(entry.inputSchema()),
-                    "The arguments' schema of " + name + " must come as the tool function declares it");
-            assertEquals(JsonSupport.OBJ_MAPPER.writeValueAsString(declaredOutput), JsonSupport.OBJ_MAPPER.writeValueAsString(entry.outputSchema()),
-                    "The result's schema of " + name + " must come as the tool function declares it, or as an empty object when it declares none");
+        for (List<String> request : requestsOverTheCatalog(registry)) {
+            CallableToolInfoListDTO answer = info(tool, request);
+            for (CallableToolInfoDTO entry : answer.tools()) {
+                McpSchema.Tool declared = registry.find(entry.name()).toolSchema();
+                Map<String, Object> declaredOutput = declared.outputSchema() == null ? Map.of() : declared.outputSchema();
+                
+                // Compared as JSON text, so that the order of the keys has to match as well as the content
+                assertEquals(JsonSupport.OBJ_MAPPER.writeValueAsString(declared.inputSchema()), JsonSupport.OBJ_MAPPER.writeValueAsString(entry.inputSchema()),
+                        "The arguments' schema of " + entry.name() + " must come as the tool function declares it");
+                // Compared as JSON trees, since the shared definitions come back in the order the answer first needed them
+                assertEquals(JsonSupport.OBJ_MAPPER.valueToTree(declaredOutput), JsonSupport.OBJ_MAPPER.valueToTree(rebuilt(answer, entry)),
+                        "The result's schema of " + entry.name() + ", put back together from the answer for " + request + ", must be the one the tool function declares");
+            }
         }
+    }
+    
+    @Test
+    void getInfoOfToolsCallable_ok_resolvesEveryReferenceWithinTheAnswerOverTheRealCatalog() {
+        AstahToolRegistry registry = realRegistry();
+        CallableToolInfoTool tool = new CallableToolInfoTool(registry);
+        
+        for (List<String> request : requestsOverTheCatalog(registry)) {
+            CallableToolInfoListDTO answer = info(tool, request);
+            
+            List<Object> sharing = new ArrayList<>(answer.defs().values());
+            Set<String> reached = new TreeSet<>();
+            for (CallableToolInfoDTO entry : answer.tools()) {
+                if (!entry.outputSchema().containsKey("$defs")) {
+                    sharing.add(entry.outputSchema());
+                    reached.addAll(reachedFrom(answer, entry.outputSchema()));
+                }
+            }
+            for (Object schema : sharing) {
+                for (String ref : refsIn(schema)) {
+                    assertTrue(ref.startsWith(DEFS_PREFIX) && answer.defs().containsKey(ref.substring(DEFS_PREFIX.length())),
+                            "In the answer for " + request + ", '" + ref + "' points to no definition the answer carries");
+                }
+            }
+            assertEquals(new TreeSet<>(answer.defs().keySet()), reached,
+                    "The answer for " + request + " must carry the definitions its result schemas refer to, and no others");
+        }
+    }
+    
+    // These four write ElementDTO as a definition inside NamedElementDTO, where every other result schema writes it in place, so they keep their own '$defs'.
+    // One more here means that a definition has come apart from the one of the same name elsewhere, as two classes of one name would make it: find out why before adding it.
+    @Test
+    void getInfoOfToolsCallable_ok_sharesTheDefinitionsOfAllButTheKnownToolFunctionsOverTheRealCatalog() {
+        AstahToolRegistry registry = realRegistry();
+        CallableToolInfoTool tool = new CallableToolInfoTool(registry);
+        
+        Set<String> ownDefinitions = new TreeSet<>();
+        for (String name : registry.mcpToolScriptCallableNames()) {
+            if (info(tool, List.of(name)).tools().get(0).outputSchema().containsKey("$defs")) {
+                ownDefinitions.add(name);
+            }
+        }
+        
+        assertEquals(new TreeSet<>(Set.of("create_constraint", "get_comment_info", "get_constraint_info", "set_specification_of_constraint")), ownDefinitions,
+                "Only these result schemas may come with '$defs' of their own");
+    }
+    
+    // The tool functions one class, sequence, state machine and activity diagram modeling task asked for.
+    @Test
+    void getInfoOfToolsCallable_ok_describesTenToolFunctionsOfOneModelingTaskInOneAnswer() {
+        List<String> names = List.of("create_class_in_parent_pkg", "create_enum_in_parent_pkg", "create_class_dgm", "create_state_machine_dgm",
+                "create_seq_dgm", "create_activity_dgm", "create_attr", "get_enum_info", "create_state", "create_partition");
+        
+        CallableToolInfoListDTO answer = info(new CallableToolInfoTool(realRegistry()), names);
+        
+        assertEquals(names, answer.tools().stream().map(CallableToolInfoDTO::name).toList());
+        assertEquals(List.of(), answer.problems());
+    }
+    
+    @Test
+    void getInfoOfToolsCallable_ok_countsASharedDefinitionOnce() {
+        List<ToolDefinition> many = new ArrayList<>();
+        List<String> names = new ArrayList<>();
+        for (int i = 0; i < McpServerConfig.CALLABLE_TOOL_INFO_MAX_NAMES; i++) {
+            many.add(definitionReturning("tool_" + i, schemaReferringTo("Large", 20_000)));
+            names.add("tool_" + i);
+        }
+        ToolProvider provider = () -> many;
+        
+        CallableToolInfoListDTO answer = info(AstahToolRegistry.of(provider.createToolDefinitions(), Map.of()), names);
+        
+        assertEquals(names, answer.tools().stream().map(CallableToolInfoDTO::name).toList(),
+                "Ten result schemas sharing one definition of 20 KB fit in one answer when the definition is counted once");
+        assertEquals(Set.of("Large"), answer.defs().keySet());
+        answer.tools().forEach(entry -> assertFalse(entry.outputSchema().containsKey("$defs"), entry.name()));
+    }
+    
+    @Test
+    void getInfoOfToolsCallable_ok_leavesOutTheDefinitionsOfAToolFunctionLeftOutForRoom() {
+        List<ToolDefinition> many = new ArrayList<>();
+        List<String> names = new ArrayList<>();
+        for (int i = 0; i < McpServerConfig.CALLABLE_TOOL_INFO_MAX_NAMES; i++) {
+            many.add(definitionReturning("tool_" + i, schemaReferringTo("Large" + i, 20_000)));
+            names.add("tool_" + i);
+        }
+        ToolProvider provider = () -> many;
+        
+        CallableToolInfoListDTO answer = info(AstahToolRegistry.of(provider.createToolDefinitions(), Map.of()), names);
+        
+        assertTrue(answer.tools().size() < names.size(), "Ten definitions of 20 KB each do not fit in one answer");
+        assertEquals(answer.tools().stream().map(entry -> "Large" + entry.name().substring("tool_".length())).collect(Collectors.toSet()), answer.defs().keySet(),
+                "The answer carries the definitions of the described tool functions only");
+        int bytes = JsonSupport.OBJ_MAPPER.writeValueAsString(answer).getBytes(StandardCharsets.UTF_8).length;
+        assertTrue(bytes <= McpServerConfig.CALLABLE_TOOL_INFO_MAX_RESULT_BYTES, "The response grew past its limit: " + bytes);
     }
     
     @Test
@@ -485,15 +698,7 @@ public class CallableToolInfoToolTest {
         Map<String, Object> schema = publishedInfoOutputSchema(tool);
         JsonSchemaValidator validator = new DefaultJsonSchemaValidator(JsonSupport.OBJ_MAPPER);
         
-        // One name at a time covers every tool function; as many names as one call accepts covers answers with several entries and with names left out for room.
-        List<String> names = List.copyOf(registry.mcpToolScriptCallableNames());
-        List<List<String>> requests = new ArrayList<>();
-        names.forEach(name -> requests.add(List.of(name)));
-        for (int from = 0; from < names.size(); from += McpServerConfig.CALLABLE_TOOL_INFO_MAX_NAMES) {
-            requests.add(names.subList(from, Math.min(from + McpServerConfig.CALLABLE_TOOL_INFO_MAX_NAMES, names.size())));
-        }
-        
-        for (List<String> request : requests) {
+        for (List<String> request : requestsOverTheCatalog(registry)) {
             McpSchema.CallToolResult result = infoResult(tool, request);
             assertFalse(Boolean.TRUE.equals(result.isError()), String.valueOf(result.content()));
             
@@ -509,6 +714,7 @@ public class CallableToolInfoToolTest {
         
         assertEquals("object", entry.at("/inputSchema/type").asString(), String.valueOf(schema));
         assertEquals("object", entry.at("/outputSchema/type").asString(), String.valueOf(schema));
+        assertEquals("object", schema.at("/properties/$defs/type").asString(), "The shared definitions come as a JSON object named '$defs': " + schema);
         assertNull(schema.get("$defs"), "The schemas must be written in place, not as a named definition: " + schema);
     }
     

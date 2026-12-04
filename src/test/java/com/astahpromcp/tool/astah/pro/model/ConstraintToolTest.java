@@ -66,7 +66,7 @@ public class ConstraintToolTest {
             IClass.class,
             "Foo");
         
-        // Get constraint from class
+        // Get constraint
         IConstraint constraint = clazz.getConstraints()[0];
         
         // Create input DTO
@@ -93,7 +93,7 @@ public class ConstraintToolTest {
             IClass.class,
             "Foo");
         
-        // Get constraint from class
+        // Get constraint
         IConstraint constraint = clazz.getConstraints()[0];
         
         // Create input DTO

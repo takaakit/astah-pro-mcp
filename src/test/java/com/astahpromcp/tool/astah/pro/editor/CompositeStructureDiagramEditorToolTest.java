@@ -236,7 +236,7 @@ public class CompositeStructureDiagramEditorToolTest {
             "Class3");
         IPort port = portOwner.getPorts()[0];
         
-        // Get structured class (parent node presentation)
+        // Get structured class
         INodePresentation structuredClass = (INodePresentation) TestSupport.instance().getPresentationByTypeAndLabel(
             "StructuredClass",
             "Class0");
@@ -382,6 +382,59 @@ public class CompositeStructureDiagramEditorToolTest {
     }
     
     @Test
+    void createPartPresentation_ng_notOnTargetDiagram() throws Exception {
+        // Get elements
+        IClass ownerClass = (IClass) TestSupport.instance().getNamedElementByClassAndName(
+            IClass.class,
+            "Class0");
+        IClass typeClass = (IClass) TestSupport.instance().getNamedElementByClassAndName(
+            IClass.class,
+            "Class1");
+        IAttribute attribute = new TransactionSupport(projectAccessor.getTransactionManager()).call(() ->
+            projectAccessor.getModelEditorFactory().getBasicModelEditor().createAttribute(ownerClass, "Part4", typeClass));
+        
+        // Get structured class
+        INodePresentation structuredClass = (INodePresentation) TestSupport.instance().getPresentationByTypeAndLabel(
+            "StructuredClass",
+            "Class0");
+        ICompositeStructureDiagram structuredClassDiagram = (ICompositeStructureDiagram) structuredClass.getDiagram();
+        
+        // Create another composite structure diagram
+        TestSupport.instance().invokeToolMethodReturningDto(
+            createCompositeStructureDiagram,
+            tool,
+            new NewDiagramInPackageDTO(projectAccessor.getProject().getId(), "Another Composite Structure Diagram"),
+            DiagramDTO.class);
+        ICompositeStructureDiagram anotherCompositeStructureDiagram = (ICompositeStructureDiagram) TestSupport.instance().getNamedElementByClassAndName(
+            ICompositeStructureDiagram.class,
+            "Another Composite Structure Diagram");
+        
+        int structuredClassDiagramPresentationCountBefore = structuredClassDiagram.getPresentations().length;
+        int anotherDiagramPresentationCountBefore = anotherCompositeStructureDiagram.getPresentations().length;
+        int partPresentationCountBefore = attribute.getPresentations().length;
+        
+        // ----------------------------------------
+        // Call createPartPresentation()
+        // ----------------------------------------
+        Exception exception = assertThrows(Exception.class, () -> {
+            TestSupport.instance().invokeToolMethodReturningDtoAndContents(
+                createPartPresentation,
+                tool,
+                new NewPartPresentationDTO(anotherCompositeStructureDiagram.getId(), attribute.getId(), structuredClass.getID(), 200, 130),
+                NodePresentationDTO.class);
+        });
+        
+        // Check exception
+        assertInstanceOf(IllegalArgumentException.class, exception.getCause());
+        assertTrue(exception.getCause().getMessage().contains("The parent node presentation (ID: " + structuredClass.getID() + ") is on the diagram 'Composite Structure Diagram0' (ID: " + structuredClassDiagram.getId() + "), not on the target diagram 'Another Composite Structure Diagram' (ID: " + anotherCompositeStructureDiagram.getId() + ")."), exception.getCause().getMessage());
+        
+        // Check that nothing was drawn on either diagram and no part presentation was created
+        assertEquals(structuredClassDiagramPresentationCountBefore, structuredClassDiagram.getPresentations().length);
+        assertEquals(anotherDiagramPresentationCountBefore, anotherCompositeStructureDiagram.getPresentations().length);
+        assertEquals(partPresentationCountBefore, attribute.getPresentations().length);
+    }
+    
+    @Test
     void createPortPresentation_ok() throws Exception {
         // Get composite structure diagram
         ICompositeStructureDiagram compositeStructureDiagram = (ICompositeStructureDiagram) TestSupport.instance().getNamedElementByClassAndName(
@@ -393,6 +446,274 @@ public class CompositeStructureDiagramEditorToolTest {
             IClass.class,
             "Class3");
         IPort port = portOwner.getPorts()[0];
+        
+        // Get structured class
+        INodePresentation structuredClass = (INodePresentation) TestSupport.instance().getPresentationByTypeAndLabel(
+            "StructuredClass",
+            "Class3");
+        
+        // Create input DTO
+        NewPortPresentationDTO inputDTO = new NewPortPresentationDTO(
+            compositeStructureDiagram.getId(),
+            structuredClass.getID(),
+            port.getId(),
+            694,
+            348);
+        
+        // ----------------------------------------
+        // Call createPortPresentation()
+        // ----------------------------------------
+        NodePresentationDTO outputDTO = TestSupport.instance().invokeToolMethodReturningDtoAndContents(
+            createPortPresentation,
+            tool,
+            inputDTO,
+            NodePresentationDTO.class);
+        
+        // Check output DTO
+        assertNotNull(outputDTO);
+        assertTrue(PresentationDTO.Type.PORT.matches(outputDTO.presentation().type()));
+        assertEquals(port.getId(), outputDTO.presentation().correspondingModelElement().id());
+    }
+    
+    @Test
+    void createPortPresentation_ng_notStructuredClassOrPart() throws Exception {
+        // Get composite structure diagram
+        ICompositeStructureDiagram compositeStructureDiagram = (ICompositeStructureDiagram) TestSupport.instance().getNamedElementByClassAndName(
+            ICompositeStructureDiagram.class,
+            "Composite Structure Diagram0");
+        
+        // Get port
+        IClass portOwner = (IClass) TestSupport.instance().getNamedElementByClassAndName(
+            IClass.class,
+            "Class3");
+        IPort port = portOwner.getPorts()[0];
+        
+        // Get port presentation
+        INodePresentation portPresentation = (INodePresentation) port.getPresentations()[0];
+        
+        int presentationCountBefore = compositeStructureDiagram.getPresentations().length;
+        
+        // ----------------------------------------
+        // Call createPortPresentation()
+        // ----------------------------------------
+        Exception exception = assertThrows(Exception.class, () -> {
+            TestSupport.instance().invokeToolMethodReturningDtoAndContents(
+                createPortPresentation,
+                tool,
+                new NewPortPresentationDTO(compositeStructureDiagram.getId(), portPresentation.getID(), port.getId(), 694, 348),
+                NodePresentationDTO.class);
+        });
+        
+        // Check exception
+        assertInstanceOf(IllegalArgumentException.class, exception.getCause());
+        assertTrue(exception.getCause().getMessage().contains("The target node presentation (ID: " + portPresentation.getID() + ") must be one of the following node presentation types: StructuredClass, or Part (actual type: Port)."), exception.getCause().getMessage());
+        
+        // Check that nothing was drawn on the diagram
+        assertEquals(presentationCountBefore, compositeStructureDiagram.getPresentations().length);
+    }
+    
+    @Test
+    void createPortPresentation_ng_notOnTargetDiagram() throws Exception {
+        // Get port
+        IClass portOwner = (IClass) TestSupport.instance().getNamedElementByClassAndName(
+            IClass.class,
+            "Class3");
+        IPort port = portOwner.getPorts()[0];
+        
+        // Get structured class
+        INodePresentation structuredClass = (INodePresentation) TestSupport.instance().getPresentationByTypeAndLabel(
+            "StructuredClass",
+            "Class3");
+        ICompositeStructureDiagram structuredClassDiagram = (ICompositeStructureDiagram) structuredClass.getDiagram();
+        
+        // Create another composite structure diagram
+        TestSupport.instance().invokeToolMethodReturningDto(
+            createCompositeStructureDiagram,
+            tool,
+            new NewDiagramInPackageDTO(projectAccessor.getProject().getId(), "Another Composite Structure Diagram"),
+            DiagramDTO.class);
+        ICompositeStructureDiagram anotherCompositeStructureDiagram = (ICompositeStructureDiagram) TestSupport.instance().getNamedElementByClassAndName(
+            ICompositeStructureDiagram.class,
+            "Another Composite Structure Diagram");
+        
+        int structuredClassDiagramPresentationCountBefore = structuredClassDiagram.getPresentations().length;
+        int anotherDiagramPresentationCountBefore = anotherCompositeStructureDiagram.getPresentations().length;
+        int portPresentationCountBefore = port.getPresentations().length;
+        
+        // ----------------------------------------
+        // Call createPortPresentation()
+        // ----------------------------------------
+        Exception exception = assertThrows(Exception.class, () -> {
+            TestSupport.instance().invokeToolMethodReturningDtoAndContents(
+                createPortPresentation,
+                tool,
+                new NewPortPresentationDTO(anotherCompositeStructureDiagram.getId(), structuredClass.getID(), port.getId(), 694, 348),
+                NodePresentationDTO.class);
+        });
+        
+        // Check exception
+        assertInstanceOf(IllegalArgumentException.class, exception.getCause());
+        assertTrue(exception.getCause().getMessage().contains("The target node presentation (ID: " + structuredClass.getID() + ") is on the diagram 'Composite Structure Diagram0' (ID: " + structuredClassDiagram.getId() + "), not on the target diagram 'Another Composite Structure Diagram' (ID: " + anotherCompositeStructureDiagram.getId() + ")."), exception.getCause().getMessage());
+        
+        // Check that nothing was drawn on either diagram and no port presentation was created
+        assertEquals(structuredClassDiagramPresentationCountBefore, structuredClassDiagram.getPresentations().length);
+        assertEquals(anotherDiagramPresentationCountBefore, anotherCompositeStructureDiagram.getPresentations().length);
+        assertEquals(portPresentationCountBefore, port.getPresentations().length);
+    }
+    
+    @Test
+    void createPortPresentation_ng_notPortOfStructuredClass() throws Exception {
+        // Get composite structure diagram
+        ICompositeStructureDiagram compositeStructureDiagram = (ICompositeStructureDiagram) TestSupport.instance().getNamedElementByClassAndName(
+            ICompositeStructureDiagram.class,
+            "Composite Structure Diagram0");
+        
+        // Get port
+        IClass portOwner = (IClass) TestSupport.instance().getNamedElementByClassAndName(
+            IClass.class,
+            "Class4");
+        IPort port = portOwner.getPorts()[0];
+        
+        // Get structured class
+        INodePresentation structuredClass = (INodePresentation) TestSupport.instance().getPresentationByTypeAndLabel(
+            "StructuredClass",
+            "Class3");
+        
+        // Get class
+        IClass clazz = (IClass) TestSupport.instance().getNamedElementByClassAndName(
+            IClass.class,
+            "Class3");
+        
+        int presentationCountBefore = compositeStructureDiagram.getPresentations().length;
+        
+        // ----------------------------------------
+        // Call createPortPresentation()
+        // ----------------------------------------
+        Exception exception = assertThrows(Exception.class, () -> {
+            TestSupport.instance().invokeToolMethodReturningDtoAndContents(
+                createPortPresentation,
+                tool,
+                new NewPortPresentationDTO(compositeStructureDiagram.getId(), structuredClass.getID(), port.getId(), 694, 348),
+                NodePresentationDTO.class);
+        });
+        
+        // Check exception
+        assertInstanceOf(IllegalArgumentException.class, exception.getCause());
+        assertTrue(exception.getCause().getMessage().contains("The port '' (ID: " + port.getId() + ") is owned by 'Class4' (ID: " + portOwner.getId() + "), which is neither the class 'Class3' (ID: " + clazz.getId() + ") of the target structured class (ID: " + structuredClass.getID() + ") nor one of its superclasses."), exception.getCause().getMessage());
+        
+        // Check that nothing was drawn on the diagram
+        assertEquals(presentationCountBefore, compositeStructureDiagram.getPresentations().length);
+    }
+    
+    @Test
+    void createPortPresentation_ng_notPortOfPart() throws Exception {
+        // Get composite structure diagram
+        ICompositeStructureDiagram compositeStructureDiagram = (ICompositeStructureDiagram) TestSupport.instance().getNamedElementByClassAndName(
+            ICompositeStructureDiagram.class,
+            "Composite Structure Diagram0");
+        
+        // Get port
+        IClass portOwner = (IClass) TestSupport.instance().getNamedElementByClassAndName(
+            IClass.class,
+            "Class4");
+        IPort port = portOwner.getPorts()[0];
+        
+        // Get part
+        INodePresentation part = (INodePresentation) TestSupport.instance().getPresentationByTypeAndLabel(
+            "Part",
+            "Part2");
+        
+        // Get class
+        IClass typeClass = (IClass) TestSupport.instance().getNamedElementByClassAndName(
+            IClass.class,
+            "Class3");
+        
+        int presentationCountBefore = compositeStructureDiagram.getPresentations().length;
+        
+        // ----------------------------------------
+        // Call createPortPresentation()
+        // ----------------------------------------
+        Exception exception = assertThrows(Exception.class, () -> {
+            TestSupport.instance().invokeToolMethodReturningDtoAndContents(
+                createPortPresentation,
+                tool,
+                new NewPortPresentationDTO(compositeStructureDiagram.getId(), part.getID(), port.getId(), 200, 130),
+                NodePresentationDTO.class);
+        });
+        
+        // Check exception
+        assertInstanceOf(IllegalArgumentException.class, exception.getCause());
+        assertTrue(exception.getCause().getMessage().contains("The port '' (ID: " + port.getId() + ") is owned by 'Class4' (ID: " + portOwner.getId() + "), which is neither the type 'Class3' (ID: " + typeClass.getId() + ") of the target part 'Part2' (ID: " + part.getID() + ") nor one of its superclasses."), exception.getCause().getMessage());
+        
+        // Check that nothing was drawn on the diagram
+        assertEquals(presentationCountBefore, compositeStructureDiagram.getPresentations().length);
+    }
+    
+    @Test
+    void createPortPresentation_ok_part() throws Exception {
+        // Get composite structure diagram
+        ICompositeStructureDiagram compositeStructureDiagram = (ICompositeStructureDiagram) TestSupport.instance().getNamedElementByClassAndName(
+            ICompositeStructureDiagram.class,
+            "Composite Structure Diagram0");
+        
+        // Get class
+        IClass portOwner = (IClass) TestSupport.instance().getNamedElementByClassAndName(
+            IClass.class,
+            "Class1");
+        
+        // Create port
+        IPort port = new TransactionSupport(projectAccessor.getTransactionManager()).call(() ->
+            projectAccessor.getModelEditorFactory().getBasicModelEditor().createPort(portOwner, "Port0"));
+        
+        // Get part
+        INodePresentation part = (INodePresentation) TestSupport.instance().getPresentationByTypeAndLabel(
+            "Part",
+            "Part0");
+        
+        // Create input DTO
+        NewPortPresentationDTO inputDTO = new NewPortPresentationDTO(
+            compositeStructureDiagram.getId(),
+            part.getID(),
+            port.getId(),
+            200,
+            130);
+        
+        // ----------------------------------------
+        // Call createPortPresentation()
+        // ----------------------------------------
+        NodePresentationDTO outputDTO = TestSupport.instance().invokeToolMethodReturningDtoAndContents(
+            createPortPresentation,
+            tool,
+            inputDTO,
+            NodePresentationDTO.class);
+        
+        // Check output DTO
+        assertNotNull(outputDTO);
+        assertTrue(PresentationDTO.Type.PORT.matches(outputDTO.presentation().type()));
+        assertEquals(port.getId(), outputDTO.presentation().correspondingModelElement().id());
+    }
+    
+    @Test
+    void createPortPresentation_ok_inheritedPort() throws Exception {
+        // Get composite structure diagram
+        ICompositeStructureDiagram compositeStructureDiagram = (ICompositeStructureDiagram) TestSupport.instance().getNamedElementByClassAndName(
+            ICompositeStructureDiagram.class,
+            "Composite Structure Diagram0");
+        
+        // Get port
+        IClass portOwner = (IClass) TestSupport.instance().getNamedElementByClassAndName(
+            IClass.class,
+            "Class4");
+        IPort port = portOwner.getPorts()[0];
+        
+        // Get class
+        IClass subClass = (IClass) TestSupport.instance().getNamedElementByClassAndName(
+            IClass.class,
+            "Class3");
+        
+        // Create generalization
+        new TransactionSupport(projectAccessor.getTransactionManager()).call(() ->
+            projectAccessor.getModelEditorFactory().getBasicModelEditor().createGeneralization(subClass, portOwner, ""));
         
         // Get structured class
         INodePresentation structuredClass = (INodePresentation) TestSupport.instance().getPresentationByTypeAndLabel(
@@ -507,7 +828,7 @@ public class CompositeStructureDiagramEditorToolTest {
     
     @Test
     void createProvidedInterfacePresentation_ng_notOnTargetDiagram() throws Exception {
-        // Get port on Composite Structure Diagram0
+        // Get port
         IClass portOwner = (IClass) TestSupport.instance().getNamedElementByClassAndName(
             IClass.class,
             "Class4");
@@ -520,7 +841,7 @@ public class CompositeStructureDiagramEditorToolTest {
             IClass.class,
             "Interface0");
         
-        // Another composite structure diagram, whose ID an agent may pass by mistake
+        // Create another composite structure diagram
         TestSupport.instance().invokeToolMethodReturningDto(
             createCompositeStructureDiagram,
             tool,
@@ -547,7 +868,7 @@ public class CompositeStructureDiagramEditorToolTest {
         
         // Check exception
         assertInstanceOf(IllegalArgumentException.class, exception.getCause());
-        assertTrue(exception.getCause().getMessage().contains("The target node presentation is not on the target composite structure diagram: " + portPresentation.getID()), exception.getCause().getMessage());
+        assertTrue(exception.getCause().getMessage().contains("The target node presentation (ID: " + portPresentation.getID() + ") is on the diagram 'Composite Structure Diagram0' (ID: " + portDiagram.getId() + "), not on the target diagram 'Another Composite Structure Diagram' (ID: " + anotherCompositeStructureDiagram.getId() + ")."), exception.getCause().getMessage());
         
         // Check that nothing was drawn on either diagram and no realization was created
         assertEquals(portDiagramPresentationCountBefore, portDiagram.getPresentations().length);
@@ -650,7 +971,7 @@ public class CompositeStructureDiagramEditorToolTest {
             ICompositeStructureDiagram.class,
             "Composite Structure Diagram0");
         
-        // Get structured class, which an agent may pass by mistake
+        // Get structured class
         INodePresentation structuredClass = (INodePresentation) TestSupport.instance().getPresentationByTypeAndLabel(
             "StructuredClass",
             "Class0");
@@ -683,7 +1004,7 @@ public class CompositeStructureDiagramEditorToolTest {
     
     @Test
     void createRequiredInterfacePresentation_ng_notOnTargetDiagram() throws Exception {
-        // Get port on Composite Structure Diagram0
+        // Get port
         IClass portOwner = (IClass) TestSupport.instance().getNamedElementByClassAndName(
             IClass.class,
             "Class3");
@@ -696,7 +1017,7 @@ public class CompositeStructureDiagramEditorToolTest {
             IClass.class,
             "Interface1");
         
-        // Another composite structure diagram, whose ID an agent may pass by mistake
+        // Create another composite structure diagram
         TestSupport.instance().invokeToolMethodReturningDto(
             createCompositeStructureDiagram,
             tool,
@@ -723,7 +1044,7 @@ public class CompositeStructureDiagramEditorToolTest {
         
         // Check exception
         assertInstanceOf(IllegalArgumentException.class, exception.getCause());
-        assertTrue(exception.getCause().getMessage().contains("The target node presentation is not on the target composite structure diagram: " + portPresentation.getID()), exception.getCause().getMessage());
+        assertTrue(exception.getCause().getMessage().contains("The target node presentation (ID: " + portPresentation.getID() + ") is on the diagram 'Composite Structure Diagram0' (ID: " + portDiagram.getId() + "), not on the target diagram 'Another Composite Structure Diagram' (ID: " + anotherCompositeStructureDiagram.getId() + ")."), exception.getCause().getMessage());
         
         // Check that nothing was drawn on either diagram and no usage was created
         assertEquals(portDiagramPresentationCountBefore, portDiagram.getPresentations().length);
@@ -745,7 +1066,7 @@ public class CompositeStructureDiagramEditorToolTest {
         IPort port = portOwner.getPorts()[0];
         INodePresentation portPresentation = (INodePresentation) port.getPresentations()[0];
         
-        // Get an ordinary class, which an agent may have created instead of an interface
+        // Get class
         IClass ordinaryClass = (IClass) TestSupport.instance().getNamedElementByClassAndName(
             IClass.class,
             "Class0");
@@ -792,7 +1113,7 @@ public class CompositeStructureDiagramEditorToolTest {
             "StructuredClass",
             "Class3");
         
-        // Draw the port on the structured class
+        // Draw port
         NodePresentationDTO portPresentation = TestSupport.instance().invokeToolMethodReturningDtoAndContents(
             createPortPresentation,
             tool,
@@ -854,5 +1175,68 @@ public class CompositeStructureDiagramEditorToolTest {
                 inputDTO,
                 PresentationListDTO.class);
         });
+    }
+    
+    @Test
+    void showInterfacePresentationsOfPort_ng_notOnTargetDiagram() throws Exception {
+        // Get composite structure diagram
+        ICompositeStructureDiagram compositeStructureDiagram = (ICompositeStructureDiagram) TestSupport.instance().getNamedElementByClassAndName(
+            ICompositeStructureDiagram.class,
+            "Composite Structure Diagram0");
+        
+        // Get port
+        IClass portOwner = (IClass) TestSupport.instance().getNamedElementByClassAndName(
+            IClass.class,
+            "Class3");
+        IPort port = portOwner.getPorts()[0];
+        
+        // Get structured class
+        INodePresentation structuredClass = (INodePresentation) TestSupport.instance().getPresentationByTypeAndLabel(
+            "StructuredClass",
+            "Class3");
+        
+        // Draw port
+        NodePresentationDTO portPresentation = TestSupport.instance().invokeToolMethodReturningDtoAndContents(
+            createPortPresentation,
+            tool,
+            new NewPortPresentationDTO(
+                compositeStructureDiagram.getId(),
+                structuredClass.getID(),
+                port.getId(),
+                694,
+                348),
+            NodePresentationDTO.class);
+        
+        // Create another composite structure diagram
+        TestSupport.instance().invokeToolMethodReturningDto(
+            createCompositeStructureDiagram,
+            tool,
+            new NewDiagramInPackageDTO(projectAccessor.getProject().getId(), "Another Composite Structure Diagram"),
+            DiagramDTO.class);
+        ICompositeStructureDiagram anotherCompositeStructureDiagram = (ICompositeStructureDiagram) TestSupport.instance().getNamedElementByClassAndName(
+            ICompositeStructureDiagram.class,
+            "Another Composite Structure Diagram");
+        
+        int presentationCountBefore = compositeStructureDiagram.getPresentations().length;
+        int anotherDiagramPresentationCountBefore = anotherCompositeStructureDiagram.getPresentations().length;
+        
+        // ----------------------------------------
+        // Call showInterfacePresentationsOfPort()
+        // ----------------------------------------
+        Exception exception = assertThrows(Exception.class, () -> {
+            TestSupport.instance().invokeToolMethodReturningDtoAndContents(
+                showInterfacePresentationsOfPort,
+                tool,
+                new ShowInterfacePresentationsOfPortDTO(anotherCompositeStructureDiagram.getId(), portPresentation.presentation().id(), 740, 400),
+                PresentationListDTO.class);
+        });
+        
+        // Check exception
+        assertInstanceOf(IllegalArgumentException.class, exception.getCause());
+        assertTrue(exception.getCause().getMessage().contains("The target port presentation (ID: " + portPresentation.presentation().id() + ") is on the diagram 'Composite Structure Diagram0' (ID: " + compositeStructureDiagram.getId() + "), not on the target diagram 'Another Composite Structure Diagram' (ID: " + anotherCompositeStructureDiagram.getId() + ")."), exception.getCause().getMessage());
+        
+        // Check that nothing was drawn on either diagram
+        assertEquals(presentationCountBefore, compositeStructureDiagram.getPresentations().length);
+        assertEquals(anotherDiagramPresentationCountBefore, anotherCompositeStructureDiagram.getPresentations().length);
     }
 }

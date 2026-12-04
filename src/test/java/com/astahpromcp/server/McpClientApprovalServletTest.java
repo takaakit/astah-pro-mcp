@@ -728,6 +728,20 @@ public class McpClientApprovalServletTest {
         assertThrows(IllegalArgumentException.class, () -> servletLimitedTo(0));
     }
     
+    @Test
+    void service_ok_ignoresTheSessionIdInTheQuery() throws Exception {
+        // The session ID is taken from the Mcp-Session-Id header alone, not from the query parameter of the legacy HTTP+SSE convention.
+        // Lenient, because the servlet is not expected to read either.
+        when(request.getMethod()).thenReturn("GET");
+        lenient().when(request.getQueryString()).thenReturn("sessionId=query-session-7f3a");
+        lenient().when(request.getParameter("sessionId")).thenReturn("query-session-7f3a");
+        
+        servlet.service(request, response);
+        
+        // The transport sees no session, and answers as it does any request without one
+        assertNull(captureDelegatedRequest().getHeader("Mcp-Session-Id"));
+    }
+    
     // Wait until the thread has queued up behind the approval dialog
     private void awaitQueuedOnDialog(Thread thread) throws InterruptedException {
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);

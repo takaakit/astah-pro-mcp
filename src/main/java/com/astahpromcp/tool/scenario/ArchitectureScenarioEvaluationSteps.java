@@ -9,7 +9,7 @@ final class ArchitectureScenarioEvaluationSteps {
 
     private static final String SUBAGENT_NOTE = "If you are a subagent - an agent launched by another agent, not the one the user asked - stop here and do not carry out these steps. The agent that launched you carries them out once, after the work of all its subagents is in the project.";
 
-    private static final String EXISTING_FILES_NOTE = "At least one of these files already exists. If step 1 finds that the scenario file is yours, these steps were interrupted partway: read what exists, and resume from the first step whose output is missing from them. If the evaluation results file already has \"# Changes After the Evaluation\", every step is done: do not evaluate again, but go on with the steps for after you have finished editing, recording their edits as step 6 says, and call this tool with the stage 'closing' when you have performed them.\n";
+    private static final String EXISTING_FILES_NOTE = "At least one of these files already exists. If step 1 finds that the scenario file is yours, these steps were interrupted partway: read what exists with your file-reading tool, and resume from the first step whose output is missing from them. If the evaluation results file already has \"# Changes After the Evaluation\", every step is done: do not evaluate again, but go on with the steps for after you have finished editing, recording their edits as step 6 says, and call this tool with the stage 'closing' when you have performed them.\n";
 
     // The edits recorded under "# Changes After the Evaluation", which the closing checks the scenarios against
     private static final String RECORDED_EDITS = "one line for each edit that adds, changes, deletes or renames a model element or a relationship - not one that only rewords a definition or a note, or only changes a presentation - saying what changed and giving the IDs of the elements it touches";
@@ -206,7 +206,7 @@ Use the paths exactly as they are given here. Do not reuse a path from earlier i
 - Improvement file: {IMPROVEMENT_FILE}
 
 1. Load the working files and confirm that they are yours.
-   Call the read_architecture_scenarios tool. It returns the scenario file, the evaluation results file and the improvement file. Confirm that the Request under "# Work" is the request you have worked on. If it is not, these files were left behind by another piece of work, and the files of your own evaluation have been lost. Do not report from them. {IF_LEFT_BEHIND}
+   Call the read_architecture_scenarios tool. It returns the scenario file and what is wrong with the working files, but not the contents of the evaluation results file and the improvement file: read those two with your file-reading tool, even if you read them earlier. Confirm that the Request under "# Work" is the request you have worked on. If it is not, these files were left behind by another piece of work, and the files of your own evaluation have been lost. Do not report from them. {IF_LEFT_BEHIND}
    If it lists anything under "evaluationProblems" or "architectureDecisionProblems", correct the files as each item says - mapping the scenario onto the model again where its result is missing - and call it again, until it lists nothing there.
 
 2. Find the names the elements have now.

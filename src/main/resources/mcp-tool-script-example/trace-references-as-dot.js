@@ -115,7 +115,7 @@ var answers = {};
 function referencesOf(id) {
     var key = idKey(id);
     if (!owns(answers, key)) {
-        answers[key] = tools.retrieve_classifiers_that_ref_or_be_refed_by({ id: id });
+        answers[key] = tools.retrieve_refs_to_and_from_classifier({ id: id });
     }
     return answers[key];
 }
@@ -161,7 +161,7 @@ reach(focus.id, focus.name, focus.type, 0);
 // Each direction admits at most maxNodesPerDirection classifiers. At each BFS layer, its candidates
 // are sorted and then taken round-robin by reference kind, so one populous kind cannot consume every slot.
 function walk(direction) {
-    var suffix = (direction === 'upstream' ? 'Source' : 'Target') + 'Classifier';
+    var suffix = direction === 'upstream' ? 'Sources' : 'Targets';
     var accepted = {};
     accepted[idKey(focus.id)] = true;
     var acceptedCount = 0;
@@ -189,8 +189,8 @@ function walk(direction) {
                     var otherKey = idKey(other.id);
                     
                     // The list gathered above is what a classifier of this project means here. An ID missing
-                    // from it is one that no tool function resolves, so the next hop would fail the whole
-                    // script on it, and it carries no namespace for its label either.
+                    // from it is not a classifier, such as a package at the other end of a dependency, so the
+                    // reference tool would fail the whole script on it at the next hop, and it carries no namespace for its label either.
                     if (!owns(classifierById, otherKey)) {
                         continue;
                     }

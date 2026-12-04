@@ -514,27 +514,34 @@ public class DiagramViewManagerTool extends AstahToolProvider {
             presentations.add(presentation);
         }
         
-        for (IPresentation presentation : presentations) {
-            if (!selectOnly(presentation)) {
-                throw new IllegalArgumentException(String.format(
-                        "Presentation (ID: %s, type: %s) cannot be selected, so its Z-order cannot be changed.",
-                        presentation.getID(), presentation.getType()));
+        // The arrange depth menu items act on the selection, so each presentation is selected in turn below.
+        // The selection is put back as it was afterwards, whether the Z-order was changed or not.
+        IPresentation[] previousSelection = diagramViewManager.getSelectedPresentations();
+        try {
+            for (IPresentation presentation : presentations) {
+                if (!selectOnly(presentation)) {
+                    throw new IllegalArgumentException(String.format(
+                            "Presentation (ID: %s, type: %s) cannot be selected, so its Z-order cannot be changed.",
+                            presentation.getID(), presentation.getType()));
+                }
             }
-        }
-        
-        // Sort Z-order
-        if (BRING_TO_FRONT_MENU_ITEM_NAME.equals(menuItemName)) {
-            presentations.sort((a, b) -> Integer.compare(b.getDepth(), a.getDepth()));
-        } else {
-            presentations.sort((a, b) -> Integer.compare(a.getDepth(), b.getDepth()));
-        }
-        
-        for (IPresentation presentation : presentations) {
-            // The arrange depth menu items stay enabled with nothing selected, so a click without a selection would do nothing
-            if (!selectOnly(presentation)) {
-                throw new IllegalStateException(String.format("Failed to select presentation (ID: %s).", presentation.getID()));
+            
+            // Sort Z-order
+            if (BRING_TO_FRONT_MENU_ITEM_NAME.equals(menuItemName)) {
+                presentations.sort((a, b) -> Integer.compare(b.getDepth(), a.getDepth()));
+            } else {
+                presentations.sort((a, b) -> Integer.compare(a.getDepth(), b.getDepth()));
             }
-            clickArrangeDepthMenuItem(menuItemName);
+            
+            for (IPresentation presentation : presentations) {
+                // The arrange depth menu items stay enabled with nothing selected, so a click without a selection would do nothing
+                if (!selectOnly(presentation)) {
+                    throw new IllegalStateException(String.format("Failed to select presentation (ID: %s).", presentation.getID()));
+                }
+                clickArrangeDepthMenuItem(menuItemName);
+            }
+        } finally {
+            restoreSelection(previousSelection);
         }
         
         List<PresentationDTO> presentationDTOs = new ArrayList<>();
@@ -545,16 +552,25 @@ public class DiagramViewManagerTool extends AstahToolProvider {
         return new PresentationListDTO(presentationDTOs);
     }
     
-    private static void requireOnDiagram(IPresentation presentation, IDiagram diagram) {
-        IDiagram actualDiagram = presentation.getDiagram();
-        if (actualDiagram != null && diagram.getId().equals(actualDiagram.getId())) {
-            return;
+    private static void requireOnDiagram(IPresentation presentation, IDiagram currentDiagram) {
+        AstahProToolSupport.requireOnDiagram(
+            presentation,
+            "presentation",
+            currentDiagram,
+            "current diagram",
+            " Open its diagram first (e.g., with the 'open_dgm' tool).");
+    }
+    
+    // Put back the selection that a tool replaced while it worked
+    private void restoreSelection(IPresentation[] previousSelection) {
+        try {
+            diagramViewManager.unselectAll();
+            if (previousSelection != null && previousSelection.length > 0) {
+                diagramViewManager.select(previousSelection);
+            }
+        } catch (Exception e) {
+            log.warn("Failed to restore the selection of the diagram view.", e);
         }
-        
-        throw new IllegalArgumentException(String.format(
-                "Presentation (ID: %s) is not on the current diagram '%s'%s. Open its diagram first (e.g., with the 'open_dgm' tool).",
-                presentation.getID(), diagram.getName(),
-                actualDiagram == null ? "" : " but on '" + actualDiagram.getName() + "'"));
     }
     
     // Select only the given presentation, and return whether the selection took

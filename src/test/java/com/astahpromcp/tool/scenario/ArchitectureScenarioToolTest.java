@@ -515,7 +515,7 @@ public class ArchitectureScenarioToolTest {
         String steps = evaluationSteps();
 
         assertTrue(steps.contains("At least one of these files already exists. If step 1 finds that the scenario file is yours, these steps were interrupted partway"), steps);
-        assertTrue(steps.contains("interrupted partway: read what exists, and resume from the first step whose output is missing from them. If the evaluation results file already has \"# Changes After the Evaluation\", every step is done: do not evaluate again, but go on with the steps for after you have finished editing, recording their edits as step 6 says, and call this tool with the stage 'closing' when you have performed them.\n\n1. Load the scenarios"), steps);
+        assertTrue(steps.contains("interrupted partway: read what exists with your file-reading tool, and resume from the first step whose output is missing from them. If the evaluation results file already has \"# Changes After the Evaluation\", every step is done: do not evaluate again, but go on with the steps for after you have finished editing, recording their edits as step 6 says, and call this tool with the stage 'closing' when you have performed them.\n\n1. Load the scenarios"), steps);
     }
 
     @Test
@@ -612,9 +612,8 @@ public class ArchitectureScenarioToolTest {
         assertEquals(scenarioFile().toString(), scenarios.scenarioFilePath());
         assertEquals(resultsFile().toString(), scenarios.evaluationResultsFilePath());
         assertFalse(scenarios.evaluationResultsFileExists());
-        assertEquals("", scenarios.evaluationResultsContents());
         assertEquals(improvementFile().toString(), scenarios.architectureImprovementsFilePath());
-        assertEquals("", scenarios.architectureImprovementsContents());
+        assertFalse(scenarios.architectureImprovementsFileExists());
         assertEquals(List.of(), scenarios.evaluationProblems());
         assertEquals(List.of(), scenarios.architectureDecisionProblems());
         assertEquals("", scenarios.evaluationGuidance());
@@ -637,16 +636,30 @@ public class ArchitectureScenarioToolTest {
     }
 
     @Test
-    void readScenarios_ok_returnsTheEvaluationFilesWithoutAProblemWhenTheyHoldWhatTheClosingReliesOn() throws Exception {
+    void readScenarios_ok_checksTheEvaluationFilesWithoutAProblemWhenTheyHoldWhatTheClosingReliesOn() throws Exception {
         writeScenarioFile(COMPLETE);
         Files.writeString(resultsFile(), EvaluationFileCheckTest.RESULTS + "\n# Changes After the Evaluation\n", StandardCharsets.UTF_8);
         Files.writeString(improvementFile(), EvaluationFileCheckTest.NO_IMPROVEMENT, StandardCharsets.UTF_8);
 
         ArchitectureScenariosDTO scenarios = readScenarios();
 
-        assertEquals(EvaluationFileCheckTest.RESULTS + "\n# Changes After the Evaluation\n", scenarios.evaluationResultsContents());
-        assertEquals(EvaluationFileCheckTest.NO_IMPROVEMENT, scenarios.architectureImprovementsContents());
+        assertTrue(scenarios.evaluationResultsFileExists());
+        assertTrue(scenarios.architectureImprovementsFileExists());
         assertEquals(List.of(), scenarios.evaluationProblems());
+    }
+
+    @Test
+    void readScenarios_ok_returnsTheScenarioFileButNotTheContentsOfTheEvaluationFiles() throws Exception {
+        writeScenarioFile(COMPLETE);
+        Files.writeString(resultsFile(), EvaluationFileCheckTest.RESULTS + "\n# Changes After the Evaluation\n", StandardCharsets.UTF_8);
+        Files.writeString(improvementFile(), EvaluationFileCheckTest.NO_IMPROVEMENT, StandardCharsets.UTF_8);
+
+        // The whole result as the MCP client receives it, so that no field can carry the evaluation files
+        String result = String.valueOf(call(READ, Map.of()).structuredContent());
+
+        assertTrue(result.contains("A member borrows a book copy at the counter."), "the scenario file is returned: " + result);
+        assertFalse(result.contains("LendingDesk takes the request"), "the evaluation results file is not returned: " + result);
+        assertFalse(result.contains("No improvement."), "the improvement file is not returned: " + result);
     }
 
     @Test
@@ -670,7 +683,6 @@ public class ArchitectureScenarioToolTest {
         ArchitectureScenariosDTO scenarios = readScenarios();
 
         assertEquals(COMPLETE, scenarios.contents(), "the scenarios are returned all the same");
-        assertEquals("", scenarios.evaluationResultsContents());
         assertEquals(1, scenarios.evaluationProblems().size(), scenarios.evaluationProblems().toString());
         assertTrue(scenarios.evaluationProblems().get(0).startsWith("The evaluation results file is not valid UTF-8: " + resultsFile()), scenarios.evaluationProblems().toString());
     }
@@ -686,14 +698,13 @@ public class ArchitectureScenarioToolTest {
     }
 
     @Test
-    void readScenarios_ok_returnsTheFilesWithoutAByteOrderMark() throws Exception {
+    void readScenarios_ok_readsTheFilesWithoutAByteOrderMark() throws Exception {
         writeScenarioFile("﻿" + COMPLETE);
         Files.writeString(resultsFile(), "﻿" + EvaluationFileCheckTest.RESULTS, StandardCharsets.UTF_8);
 
         ArchitectureScenariosDTO scenarios = readScenarios();
 
         assertEquals(COMPLETE, scenarios.contents());
-        assertEquals(EvaluationFileCheckTest.RESULTS, scenarios.evaluationResultsContents());
         assertEquals(List.of(), scenarios.problems());
         assertEquals(List.of(), scenarios.evaluationProblems());
     }
@@ -769,7 +780,7 @@ public class ArchitectureScenarioToolTest {
             assertTrue(files().evaluationHandedOver(), contents);
         }
 
-        // "シナリオ" in Shift_JIS, which is not valid UTF-8, before the heading: only the heading is looked for
+        // "シナリオ" in Shift_JIS, which is not valid UTF-8, before the heading: the malformed bytes do not hide the heading
         byte[] heading = "\n# Changes After the Evaluation\n".getBytes(StandardCharsets.US_ASCII);
         byte[] contents = new byte[8 + heading.length];
         System.arraycopy(new byte[] {(byte) 0x83, (byte) 0x56, (byte) 0x83, (byte) 0x69, (byte) 0x83, (byte) 0x8A, (byte) 0x83, (byte) 0x49}, 0, contents, 0, 8);
@@ -794,6 +805,52 @@ public class ArchitectureScenarioToolTest {
             assertFalse(files().evaluationHandedOver(), contents);
             assertFalse(readScenarios().evaluationGuidance().isEmpty(), "the evaluation has begun: " + contents);
         }
+    }
+
+    @Test
+    void readScenarios_ok_doesNotTakeAHeadingInACodeBlockForTheHandOver() throws Exception {
+        writeScenarioFile(COMPLETE);
+
+        for (String contents : List.of(
+                // An example of the format, which a Markdown renderer shows as code
+                "# Evaluation Results\n\n```markdown\n# Changes After the Evaluation\n```\n",
+                "# Evaluation Results\n\n~~~\n# Changes After the Evaluation\n~~~\n",
+                // A code block that is never closed runs to the end of the file
+                "# Evaluation Results\n\n```\nflowchart TD\n\n# Changes After the Evaluation\n")) {
+            Files.writeString(resultsFile(), contents, StandardCharsets.UTF_8);
+
+            assertFalse(files().evaluationHandedOver(), contents);
+            assertFalse(readScenarios().evaluationGuidance().contains("'closing'"), "the evaluation is still under way: " + contents);
+        }
+    }
+
+    @Test
+    void readScenarios_ok_findsTheHeadingOfTheHandOverAfterACodeBlock() throws Exception {
+        writeScenarioFile(COMPLETE);
+
+        for (String contents : List.of(
+                "# Evaluation Results\n\n```markdown\n# Changes After the Evaluation\n```\n\n# Changes After the Evaluation\n",
+                // Three backticks inside a block that four opened do not close it
+                "# Evaluation Results\n\n````markdown\n```java\n````\n\n# Changes After the Evaluation\n",
+                // Three backticks with more of them later on the line are inline code, not a fence
+                "# Evaluation Results\n\n```S-01``` was evaluated again.\n\n# Changes After the Evaluation\n")) {
+            Files.writeString(resultsFile(), contents, StandardCharsets.UTF_8);
+
+            assertTrue(files().evaluationHandedOver(), contents);
+            assertTrue(readScenarios().evaluationGuidance().contains("'closing'"), "the evaluation has been handed over: " + contents);
+        }
+    }
+
+    @Test
+    void readScenarios_ok_asksForNoStatusOfTheImprovementsWhenTheHeadingOfTheHandOverIsOnlyAnExample() throws Exception {
+        writeScenarioFile(COMPLETE);
+        Files.writeString(resultsFile(), EvaluationFileCheckTest.RESULTS_WITH_NG + "\n```markdown\n# Changes After the Evaluation\n```\n", StandardCharsets.UTF_8);
+        // The improvement as step 3 writes it, before step 4 fills in its status
+        Files.writeString(improvementFile(), EvaluationFileCheckTest.IMPROVEMENT
+                .replace("- Status: Applied", "- Status: <filled in in step 4: Applied, or Not approved>")
+                .replace("- Added: ReminderGateway (7a8b-0123456789abcdef0123456789abcdef)", "- Added: <filled in in step 4>"), StandardCharsets.UTF_8);
+
+        assertEquals(List.of(), readScenarios().evaluationProblems());
     }
 
     @Test

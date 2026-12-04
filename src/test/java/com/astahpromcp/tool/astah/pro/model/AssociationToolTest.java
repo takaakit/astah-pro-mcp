@@ -172,7 +172,7 @@ public class AssociationToolTest {
             IAssociation.class,
             "");
         
-        // Get association end A (first end)
+        // Get association end A
         String associationEndAId = association.getMemberEnds()[0].getId();
         
         // Create input DTO
@@ -198,7 +198,7 @@ public class AssociationToolTest {
             IAssociation.class,
             "");
         
-        // Get association end B (second end)
+        // Get association end B
         String associationEndBId = association.getMemberEnds()[1].getId();
         
         // Create input DTO
@@ -280,7 +280,7 @@ public class AssociationToolTest {
             IAssociation.class,
             "");
         
-        // Create an ordinary attribute on the class at association end A
+        // Create attribute
         IClass clazz = (IClass) association.getMemberEnds()[0].getType();
         IAttribute attribute = new TransactionSupport(projectAccessor.getTransactionManager()).call(() -> {
             return projectAccessor.getModelEditorFactory().getBasicModelEditor().createAttribute(clazz, "ordinaryAttribute", "int");

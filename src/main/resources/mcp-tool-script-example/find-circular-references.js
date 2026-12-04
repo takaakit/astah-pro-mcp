@@ -6,7 +6,7 @@
 // list-elements-by-package.js prints the ID of every package, to put a smaller one here.
 var packageId = tools.get_proj({}).element.id;
 
-// The kinds of reference a circle may run along. retrieve_classifiers_that_ref_or_be_refed_by answers
+// The kinds of reference a circle may run along. retrieve_refs_to_and_from_classifier answers
 // with one array per kind and direction, so these names are what the arrays below are built from.
 var kinds = ['association', 'inheritance', 'realization', 'dependency'];
 
@@ -61,13 +61,13 @@ for (var l = 0; l < classifiers.length; l++) {
 var edges = {};
 
 for (var n = 0; n < ids.length; n++) {
-    // The Target arrays are what this classifier references. Following those alone finds every
-    // circle, because the Source arrays hold the same references seen from the other end.
-    var answer = tools.retrieve_classifiers_that_ref_or_be_refed_by({ id: ids[n] });
+    // The Targets arrays are what this classifier references. Following those alone finds every
+    // circle, because the Sources arrays hold the same references seen from the other end.
+    var answer = tools.retrieve_refs_to_and_from_classifier({ id: ids[n] });
     var outgoing = {};
-    
+
     for (var k = 0; k < kinds.length; k++) {
-        var referenced = answer[kinds[k] + 'TargetClassifier'];
+        var referenced = answer[kinds[k] + 'Targets'];
         
         for (var r = 0; r < referenced.length; r++) {
             var to = referenced[r].id;

@@ -9,7 +9,6 @@ import com.astahpromcp.tool.common.ImageConvertSupport.RasterizedSvgImage;
 import com.astahpromcp.tool.astah.pro.AstahProToolSupport;
 import com.astahpromcp.tool.astah.pro.SystemPropertySupport;
 import com.astahpromcp.tool.astah.pro.common.outputdto.RectangleDTO;
-import com.astahpromcp.tool.astah.pro.common.outputdto.assembler.RectangleDTOAssembler;
 import com.astahpromcp.tool.astah.pro.editor.inputdto.DeleteDiagramDTO;
 import com.astahpromcp.tool.astah.pro.editor.inputdto.DeletePresentationDTO;
 import com.astahpromcp.tool.astah.pro.editor.inputdto.NewPngOrJpgImageWithPointDTO;
@@ -71,10 +70,10 @@ public class DiagramEditorTool extends AstahToolProvider {
         return List.of(
             ToolSupport.toolDefinitionReturningDtoAndContents(
                 "insert_svg_img_on_dgm",
-                "Insert an SVG image (specified by SVG code) at the specified point (specified by x and y coordinates) on the specified diagram (specified by ID), and return the rectangle (x, y, width, height) representing the boundary of the newly created image rectangle along with the updated diagram image in low resolution.",
+                "Insert an SVG image (specified by SVG code) at the specified point (specified by x and y coordinates) on the specified diagram (specified by ID), and return the newly created node presentation of the image along with the updated diagram image in low resolution.",
                 this::insertSvgImage,
                 NewSvgImageWithPointDTO.class,
-                RectangleDTO.class),
+                NodePresentationDTO.class),
             
             ToolSupport.toolDefinitionReturningDtoAndContents(
                 "insert_png_or_jpg_img_on_dgm",
@@ -113,7 +112,7 @@ public class DiagramEditorTool extends AstahToolProvider {
         );
     }
     
-    private Pair<RectangleDTO, List<McpSchema.Content>> insertSvgImage(NewSvgImageWithPointDTO param) throws Exception {
+    private Pair<NodePresentationDTO, List<McpSchema.Content>> insertSvgImage(NewSvgImageWithPointDTO param) throws Exception {
         IDiagram astahDiagram = astahProToolSupport.getDiagram(param.targetDiagramId());
         
         DiagramEditor diagramEditor;
@@ -132,7 +131,7 @@ public class DiagramEditorTool extends AstahToolProvider {
                 param.locationX(),
                 param.locationY());
         
-        RectangleDTO dto = RectangleDTOAssembler.toDTO(astahImagePresentation.getRectangle());
+        NodePresentationDTO dto = NodePresentationDTOAssembler.toDTO(astahImagePresentation);
         
         McpSchema.Content thumbnailContent = imageCaptureSupport.createThumbnailContent(param.targetDiagramId());
         

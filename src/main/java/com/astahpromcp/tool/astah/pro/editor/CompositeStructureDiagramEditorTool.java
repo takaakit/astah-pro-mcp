@@ -28,6 +28,8 @@ import com.change_vision.jude.api.inf.model.IAttribute;
 import com.change_vision.jude.api.inf.model.IClass;
 import com.change_vision.jude.api.inf.model.ICompositeStructureDiagram;
 import com.change_vision.jude.api.inf.model.IElement;
+import com.change_vision.jude.api.inf.model.IGeneralization;
+import com.change_vision.jude.api.inf.model.INamedElement;
 import com.change_vision.jude.api.inf.model.IPackage;
 import com.change_vision.jude.api.inf.model.IPort;
 import com.change_vision.jude.api.inf.presentation.ILinkPresentation;
@@ -39,7 +41,9 @@ import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.tuple.Pair;
 
 import java.awt.geom.Point2D;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -129,8 +133,14 @@ public class CompositeStructureDiagramEditorTool extends AstahToolProvider {
     
     private Pair<NodePresentationDTO, List<McpSchema.Content>> createPortPresentation(NewPortPresentationDTO param) throws Exception {
         ICompositeStructureDiagram astahCompositeStructureDiagram = astahProToolSupport.getCompositeStructureDiagram(param.targetCompositeStructureDiagramId());
-        INodePresentation astahTargetNodePresentation = astahProToolSupport.getNodePresentation(param.targetNodePresentationId());
+        INodePresentation astahTargetNodePresentation = astahProToolSupport.getNodePresentationOnTargetDiagram(
+            param.targetNodePresentationId(),
+            "target node presentation",
+            astahCompositeStructureDiagram,
+            Type.STRUCTURED_CLASS.typeName,
+            Type.PART.typeName);
         IPort astahPort = astahProToolSupport.getPort(param.targetPortId());
+        requirePortOfDrawnClass(astahTargetNodePresentation, astahPort);
         
         compositeStructureDiagramEditor.setDiagram(astahCompositeStructureDiagram);
         
@@ -150,6 +160,68 @@ public class CompositeStructureDiagramEditorTool extends AstahToolProvider {
         return Pair.of(dto, List.of(thumbnailContent));
     }
     
+    // Fail unless the port belongs to the class that the structured class or part presentation draws. A port that a superclass owns is inherited by the class, so it is accepted as well.
+    private static void requirePortOfDrawnClass(INodePresentation astahTargetNodePresentation, IPort astahPort) {
+        IElement astahTargetModel = astahTargetNodePresentation.getModel();
+        IClass astahDrawnClass;
+        String drawnClassDescription;
+        if (astahTargetModel instanceof IAttribute astahPart) {
+            // A part draws an attribute, and shows the ports of the attribute's type
+            astahDrawnClass = astahPart.getType();
+            if (astahDrawnClass == null) {
+                throw new IllegalArgumentException(String.format(
+                    "The target part '%s' (ID: %s) has no type, so it has no ports. Set the type of the part first.",
+                    astahPart.getName(), astahTargetNodePresentation.getID()));
+            }
+            drawnClassDescription = String.format(
+                "the type '%s' (ID: %s) of the target part '%s' (ID: %s)",
+                astahDrawnClass.getName(), astahDrawnClass.getId(), astahPart.getName(), astahTargetNodePresentation.getID());
+        } else if (astahTargetModel instanceof IClass astahStructuredClass) {
+            astahDrawnClass = astahStructuredClass;
+            drawnClassDescription = String.format(
+                "the class '%s' (ID: %s) of the target structured class (ID: %s)",
+                astahDrawnClass.getName(), astahDrawnClass.getId(), astahTargetNodePresentation.getID());
+        } else {
+            // The presentation types a port can be drawn on have been checked already
+            return;
+        }
+        
+        IElement astahPortOwner = astahPort.getOwner();
+        if (isClassOrOneOfItsSuperclasses(astahPortOwner, astahDrawnClass)) {
+            return;
+        }
+        
+        throw new IllegalArgumentException(String.format(
+            "The port '%s' (ID: %s) is owned by %s, which is neither %s nor one of its superclasses. Pass a port of that class, or the presentation of a structured class or part whose class has the port.",
+            astahPort.getName(), astahPort.getId(),
+            astahPortOwner instanceof INamedElement astahNamedOwner
+                ? String.format("'%s' (ID: %s)", astahNamedOwner.getName(), astahNamedOwner.getId())
+                : "no class",
+            drawnClassDescription));
+    }
+    
+    // Walk up the generalizations from the class. A visited set keeps a cyclic generalization from looping.
+    private static boolean isClassOrOneOfItsSuperclasses(IElement astahCandidate, IClass astahClass) {
+        Set<IClass> astahVisitedClasses = new HashSet<>();
+        Deque<IClass> astahPendingClasses = new ArrayDeque<>();
+        astahPendingClasses.push(astahClass);
+        while (!astahPendingClasses.isEmpty()) {
+            IClass astahCurrentClass = astahPendingClasses.pop();
+            if (!astahVisitedClasses.add(astahCurrentClass)) {
+                continue;
+            }
+            if (astahCurrentClass.equals(astahCandidate)) {
+                return true;
+            }
+            for (IGeneralization astahGeneralization : astahCurrentClass.getGeneralizations()) {
+                if (astahGeneralization.getSuperType() != null) {
+                    astahPendingClasses.push(astahGeneralization.getSuperType());
+                }
+            }
+        }
+        return false;
+    }
+    
     private Pair<NodePresentationDTO, List<McpSchema.Content>> createProvidedInterfacePresentation(NewProvidedInterfacePresentationDTO param) throws Exception {
         ICompositeStructureDiagram astahCompositeStructureDiagram = astahProToolSupport.getCompositeStructureDiagram(param.targetCompositeStructureDiagramId());
         
@@ -159,10 +231,11 @@ public class CompositeStructureDiagramEditorTool extends AstahToolProvider {
                 "Target node for provided interface presentation must be one of the following node presentation types: Port, or Part (actual type: %s).",
                 astahTargetNodePresentation.getType()));
         }
-        
-        if (!astahCompositeStructureDiagram.equals(astahTargetNodePresentation.getDiagram())) {
-            throw new IllegalArgumentException("The target node presentation is not on the target composite structure diagram: " + param.targetNodePresentationId());
-        }
+
+        AstahProToolSupport.requireOnTargetDiagram(
+            astahTargetNodePresentation,
+            "target node presentation",
+            astahCompositeStructureDiagram);
         
         IClass astahInterface = astahProToolSupport.getInterface(param.targetInterfaceId());
         
@@ -193,10 +266,11 @@ public class CompositeStructureDiagramEditorTool extends AstahToolProvider {
                 "Target node for required interface presentation must be one of the following node presentation types: Port, or Part (actual type: %s).",
                 astahTargetNodePresentation.getType()));
         }
-        
-        if (!astahCompositeStructureDiagram.equals(astahTargetNodePresentation.getDiagram())) {
-            throw new IllegalArgumentException("The target node presentation is not on the target composite structure diagram: " + param.targetNodePresentationId());
-        }
+
+        AstahProToolSupport.requireOnTargetDiagram(
+            astahTargetNodePresentation,
+            "target node presentation",
+            astahCompositeStructureDiagram);
         
         IClass astahInterface = astahProToolSupport.getInterface(param.targetInterfaceId());
         
@@ -252,6 +326,10 @@ public class CompositeStructureDiagramEditorTool extends AstahToolProvider {
         if (!Type.STRUCTURED_CLASS.matches(astahParentNodePresentation.getType())) {
             throw new IllegalArgumentException("Parent node for part presentation must be one of the following node presentation types: StructuredClass.");
         }
+        AstahProToolSupport.requireOnTargetDiagram(
+            astahParentNodePresentation,
+            "parent node presentation",
+            astahCompositeStructureDiagram);
         
         // Nothing is added to the diagram and no error is raised when the parent structured class does not own the attribute.
         IElement astahParentModel = astahParentNodePresentation.getModel();
@@ -298,6 +376,11 @@ public class CompositeStructureDiagramEditorTool extends AstahToolProvider {
         if (!Type.PORT.matches(astahNodePresentation.getType())) {
             throw new IllegalArgumentException("Target node for showing interface presentations must be one of the following node presentation types: Port.");
         }
+        // Checked before the presentations are counted, since the new ones would otherwise be sought on a diagram the port is not on
+        AstahProToolSupport.requireOnTargetDiagram(
+            astahNodePresentation,
+            "target port presentation",
+            astahCompositeStructureDiagram);
         
         compositeStructureDiagramEditor.setDiagram(astahCompositeStructureDiagram);
         

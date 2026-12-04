@@ -20,7 +20,7 @@
     <modelVersion>4.0.0</modelVersion>
     <groupId>com.astahpromcp</groupId>
     <artifactId>astah-pro-mcp</artifactId>
-    <version>0.3.7</version>
+    <version>0.3.8</version>
     <packaging>bundle</packaging>
     <name>Astah Pro MCP</name>
     <description>MCP server for Astah professional</description>
@@ -211,9 +211,21 @@
             <dependency>
                 <groupId>tools.jackson</groupId>
                 <artifactId>jackson-bom</artifactId>
-                <version>3.2.4</version>
+                <version>3.3.0</version>
                 <type>pom</type>
                 <scope>import</scope>
+            </dependency>
+            <!-- MCP SDK 2.2.0 brings in reactor-core 3.9.0-RC1; ship the GA release instead of the release candidate. -->
+            <dependency>
+                <groupId>io.projectreactor</groupId>
+                <artifactId>reactor-core</artifactId>
+                <version>3.9.0</version>
+            </dependency>
+            <!-- opendataloader-pdf-core declares kotlin-stdlib directly, whose annotations 13.0 would otherwise win by nearness over the 24.0.1 flexmark asks for. -->
+            <dependency>
+                <groupId>org.jetbrains</groupId>
+                <artifactId>annotations</artifactId>
+                <version>24.0.1</version>
             </dependency>
         </dependencies>
     </dependencyManagement>
@@ -262,12 +274,12 @@
         <dependency>
             <groupId>org.eclipse.jetty</groupId>
             <artifactId>jetty-server</artifactId>
-            <version>12.1.14</version>
+            <version>12.1.15</version>
         </dependency>
         <dependency>
             <groupId>org.eclipse.jetty.ee11</groupId>
             <artifactId>jetty-ee11-servlet</artifactId>
-            <version>12.1.14</version>
+            <version>12.1.15</version>
         </dependency>
         <dependency>
             <groupId>jakarta.servlet</groupId>
@@ -282,7 +294,7 @@
         <dependency>
             <groupId>ch.qos.logback</groupId>
             <artifactId>logback-classic</artifactId>
-            <version>1.6.6</version>
+            <version>1.6.8</version>
         </dependency>
         <dependency>
             <groupId>org.projectlombok</groupId>
@@ -293,7 +305,7 @@
         <dependency>
             <groupId>io.modelcontextprotocol.sdk</groupId>
             <artifactId>mcp</artifactId>
-            <version>2.1.0</version>
+            <version>2.2.0</version>
         </dependency>
         <dependency>
             <groupId>tools.jackson.core</groupId>
@@ -321,17 +333,17 @@
         <dependency>
             <groupId>com.networknt</groupId>
             <artifactId>json-schema-validator</artifactId>
-            <version>3.0.8</version>
+            <version>3.0.9</version>
         </dependency>
         <dependency>
             <groupId>org.opendataloader</groupId>
             <artifactId>opendataloader-pdf-core</artifactId>
-            <version>2.5.15</version>
+            <version>2.5.24</version>
         </dependency>
         <dependency>
             <groupId>org.jsoup</groupId>
             <artifactId>jsoup</artifactId>
-            <version>1.23.2</version>
+            <version>1.24.1</version>
         </dependency>
         <dependency>
             <groupId>com.vladsch.flexmark</groupId>
@@ -341,7 +353,7 @@
         <dependency>
             <groupId>net.sourceforge.plantuml</groupId>
             <artifactId>plantuml-mit</artifactId>
-            <version>1.2026.9</version>
+            <version>1.2026.10</version>
         </dependency>
         <dependency>
             <groupId>org.apache.xmlgraphics</groupId>
@@ -356,19 +368,19 @@
         <dependency>
             <groupId>org.mockito</groupId>
             <artifactId>mockito-core</artifactId>
-            <version>5.24.0</version>
+            <version>5.25.0</version>
             <scope>test</scope>
         </dependency>
         <dependency>
             <groupId>org.mockito</groupId>
             <artifactId>mockito-junit-jupiter</artifactId>
-            <version>5.24.0</version>
+            <version>5.25.0</version>
             <scope>test</scope>
         </dependency>
         <dependency>
             <groupId>org.apache.commons</groupId>
             <artifactId>commons-lang3</artifactId>
-            <version>3.21.0</version>
+            <version>3.22.0</version>
         </dependency>
         <dependency>
             <groupId>org.locationtech.jts</groupId>

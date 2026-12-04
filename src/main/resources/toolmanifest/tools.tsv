@@ -157,9 +157,9 @@ Common                       	remove_all_named_elem_hyperlinks_from_node_prst   
 Common                       	remove_all_url_hyperlinks_from_named_elem          	x	s
 Common                       	remove_all_url_hyperlinks_from_node_prst           	x	s
 Common                       	remove_stereotype                                  	x	s
-Common                       	retrieve_classifiers_that_ref_or_be_refed_by       	x	s
 Common                       	retrieve_classifiers_within_pkg                    	x	s
 Common                       	retrieve_pkg_structure_as_puml                     	x	x	direct
+Common                       	retrieve_refs_to_and_from_classifier               	x	s
 Common                       	retrieve_relationship_matrix                       	x	x	no_structured_content
 Common                       	retrieve_relationships_as_puml                     	x	x	direct
 Common                       	run_astah_api_script                               	x	x	astah_api_script

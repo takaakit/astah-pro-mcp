@@ -121,7 +121,7 @@ public class InteractionOperandToolTest {
         // Check that the only operand is drawn as high as its combined fragment
         assertEquals(combinedFragmentPresentation.getHeight(), outputDTO.drawnHeight(), 0.1);
         
-        // Change the height of the operand
+        // Change height
         transactionSupport.run(() -> {
             combinedFragmentPresentation.setProperty(PresentationPropertyUtil.createOperandLengthKey(1), "150");
         });

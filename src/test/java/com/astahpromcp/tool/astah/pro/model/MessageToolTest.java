@@ -19,7 +19,6 @@ import org.junit.jupiter.api.Test;
 
 import java.awt.geom.Point2D;
 import java.lang.reflect.Method;
-import java.util.function.Supplier;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -321,15 +320,32 @@ public class MessageToolTest {
             IMessage.class,
             "");
         
-        // A return message to be specified by mistake
+        // Create return message
         IMessage returnMessage = createReturnMessageOf(message);
         
-        assertRejectedAsReturnMessage(
-            setArgument,
-            new MessageWithArgumentDTO(returnMessage.getId(), "testArgument"),
-            "argument",
-            message,
-            returnMessage::getArgument);
+        String argumentBefore = returnMessage.getArgument();
+        
+        // ----------------------------------------
+        // Call setArgument()
+        // ----------------------------------------
+        Exception exception = assertThrows(Exception.class, () -> {
+            TestSupport.instance().invokeToolMethodReturningDto(
+                setArgument,
+                tool,
+                new MessageWithArgumentDTO(returnMessage.getId(), "testArgument"),
+                MessageDTO.class);
+        });
+        
+        // Check exception
+        assertInstanceOf(IllegalArgumentException.class, exception.getCause());
+        assertTrue(exception.getCause().getMessage().contains("'Test Return Message'"), exception.getCause().getMessage());
+        assertTrue(exception.getCause().getMessage().contains("is a return message, and Astah does not allow the argument of a return message to be set."), exception.getCause().getMessage());
+        assertTrue(exception.getCause().getMessage().contains("'" + message.getName() + "'"), exception.getCause().getMessage());
+        assertTrue(exception.getCause().getMessage().contains(message.getId()), exception.getCause().getMessage());
+        assertTrue(exception.getCause().getMessage().contains("set_name"), exception.getCause().getMessage());
+        
+        // Check that the return message was left as it was
+        assertEquals(argumentBefore, returnMessage.getArgument());
     }
     
     @Test
@@ -339,15 +355,32 @@ public class MessageToolTest {
             IMessage.class,
             "");
         
-        // A return message to be specified by mistake
+        // Create return message
         IMessage returnMessage = createReturnMessageOf(message);
         
-        assertRejectedAsReturnMessage(
-            setGuard,
-            new MessageWithGuardDTO(returnMessage.getId(), "testGuard"),
-            "guard",
-            message,
-            returnMessage::getGuard);
+        String guardBefore = returnMessage.getGuard();
+        
+        // ----------------------------------------
+        // Call setGuard()
+        // ----------------------------------------
+        Exception exception = assertThrows(Exception.class, () -> {
+            TestSupport.instance().invokeToolMethodReturningDto(
+                setGuard,
+                tool,
+                new MessageWithGuardDTO(returnMessage.getId(), "testGuard"),
+                MessageDTO.class);
+        });
+        
+        // Check exception
+        assertInstanceOf(IllegalArgumentException.class, exception.getCause());
+        assertTrue(exception.getCause().getMessage().contains("'Test Return Message'"), exception.getCause().getMessage());
+        assertTrue(exception.getCause().getMessage().contains("is a return message, and Astah does not allow the guard of a return message to be set."), exception.getCause().getMessage());
+        assertTrue(exception.getCause().getMessage().contains("'" + message.getName() + "'"), exception.getCause().getMessage());
+        assertTrue(exception.getCause().getMessage().contains(message.getId()), exception.getCause().getMessage());
+        assertTrue(exception.getCause().getMessage().contains("set_name"), exception.getCause().getMessage());
+        
+        // Check that the return message was left as it was
+        assertEquals(guardBefore, returnMessage.getGuard());
     }
     
     @Test
@@ -357,15 +390,32 @@ public class MessageToolTest {
             IMessage.class,
             "");
         
-        // A return message to be specified by mistake
+        // Create return message
         IMessage returnMessage = createReturnMessageOf(message);
         
-        assertRejectedAsReturnMessage(
-            setReturnValue,
-            new MessageWithReturnValueDTO(returnMessage.getId(), "testReturnValue"),
-            "return value",
-            message,
-            returnMessage::getReturnValue);
+        String returnValueBefore = returnMessage.getReturnValue();
+        
+        // ----------------------------------------
+        // Call setReturnValue()
+        // ----------------------------------------
+        Exception exception = assertThrows(Exception.class, () -> {
+            TestSupport.instance().invokeToolMethodReturningDto(
+                setReturnValue,
+                tool,
+                new MessageWithReturnValueDTO(returnMessage.getId(), "testReturnValue"),
+                MessageDTO.class);
+        });
+        
+        // Check exception
+        assertInstanceOf(IllegalArgumentException.class, exception.getCause());
+        assertTrue(exception.getCause().getMessage().contains("'Test Return Message'"), exception.getCause().getMessage());
+        assertTrue(exception.getCause().getMessage().contains("is a return message, and Astah does not allow the return value of a return message to be set."), exception.getCause().getMessage());
+        assertTrue(exception.getCause().getMessage().contains("'" + message.getName() + "'"), exception.getCause().getMessage());
+        assertTrue(exception.getCause().getMessage().contains(message.getId()), exception.getCause().getMessage());
+        assertTrue(exception.getCause().getMessage().contains("set_name"), exception.getCause().getMessage());
+        
+        // Check that the return message was left as it was
+        assertEquals(returnValueBefore, returnMessage.getReturnValue());
     }
     
     @Test
@@ -375,15 +425,32 @@ public class MessageToolTest {
             IMessage.class,
             "");
         
-        // A return message to be specified by mistake
+        // Create return message
         IMessage returnMessage = createReturnMessageOf(message);
         
-        assertRejectedAsReturnMessage(
-            setReturnValueVariable,
-            new MessageWithReturnValueVariableDTO(returnMessage.getId(), "testReturnValueVariable"),
-            "return value variable",
-            message,
-            returnMessage::getReturnValueVariable);
+        String returnValueVariableBefore = returnMessage.getReturnValueVariable();
+        
+        // ----------------------------------------
+        // Call setReturnValueVariable()
+        // ----------------------------------------
+        Exception exception = assertThrows(Exception.class, () -> {
+            TestSupport.instance().invokeToolMethodReturningDto(
+                setReturnValueVariable,
+                tool,
+                new MessageWithReturnValueVariableDTO(returnMessage.getId(), "testReturnValueVariable"),
+                MessageDTO.class);
+        });
+        
+        // Check exception
+        assertInstanceOf(IllegalArgumentException.class, exception.getCause());
+        assertTrue(exception.getCause().getMessage().contains("'Test Return Message'"), exception.getCause().getMessage());
+        assertTrue(exception.getCause().getMessage().contains("is a return message, and Astah does not allow the return value variable of a return message to be set."), exception.getCause().getMessage());
+        assertTrue(exception.getCause().getMessage().contains("'" + message.getName() + "'"), exception.getCause().getMessage());
+        assertTrue(exception.getCause().getMessage().contains(message.getId()), exception.getCause().getMessage());
+        assertTrue(exception.getCause().getMessage().contains("set_name"), exception.getCause().getMessage());
+        
+        // Check that the return message was left as it was
+        assertEquals(returnValueVariableBefore, returnMessage.getReturnValueVariable());
     }
     
     @Test
@@ -393,15 +460,32 @@ public class MessageToolTest {
             IMessage.class,
             "");
         
-        // A return message to be specified by mistake
+        // Create return message
         IMessage returnMessage = createReturnMessageOf(message);
         
-        assertRejectedAsReturnMessage(
-            setAsynchronous,
-            new MessageWithAsynchronousDTO(returnMessage.getId(), !returnMessage.isAsynchronous()),
-            "asynchrony",
-            message,
-            returnMessage::isAsynchronous);
+        boolean asynchronousBefore = returnMessage.isAsynchronous();
+        
+        // ----------------------------------------
+        // Call setAsynchronous()
+        // ----------------------------------------
+        Exception exception = assertThrows(Exception.class, () -> {
+            TestSupport.instance().invokeToolMethodReturningDto(
+                setAsynchronous,
+                tool,
+                new MessageWithAsynchronousDTO(returnMessage.getId(), !asynchronousBefore),
+                MessageDTO.class);
+        });
+        
+        // Check exception
+        assertInstanceOf(IllegalArgumentException.class, exception.getCause());
+        assertTrue(exception.getCause().getMessage().contains("'Test Return Message'"), exception.getCause().getMessage());
+        assertTrue(exception.getCause().getMessage().contains("is a return message, and Astah does not allow the asynchrony of a return message to be set."), exception.getCause().getMessage());
+        assertTrue(exception.getCause().getMessage().contains("'" + message.getName() + "'"), exception.getCause().getMessage());
+        assertTrue(exception.getCause().getMessage().contains(message.getId()), exception.getCause().getMessage());
+        assertTrue(exception.getCause().getMessage().contains("set_name"), exception.getCause().getMessage());
+        
+        // Check that the return message was left as it was
+        assertEquals(asynchronousBefore, returnMessage.isAsynchronous());
     }
     
     @Test
@@ -416,15 +500,32 @@ public class MessageToolTest {
             IOperation.class,
             "operation0");
         
-        // A return message to be specified by mistake
+        // Create return message
         IMessage returnMessage = createReturnMessageOf(message);
         
-        assertRejectedAsReturnMessage(
-            setOperation,
-            new MessageWithOperationDTO(returnMessage.getId(), operation.getId()),
-            "operation",
-            message,
-            returnMessage::getOperation);
+        IOperation operationBefore = returnMessage.getOperation();
+        
+        // ----------------------------------------
+        // Call setOperation()
+        // ----------------------------------------
+        Exception exception = assertThrows(Exception.class, () -> {
+            TestSupport.instance().invokeToolMethodReturningDto(
+                setOperation,
+                tool,
+                new MessageWithOperationDTO(returnMessage.getId(), operation.getId()),
+                MessageDTO.class);
+        });
+        
+        // Check exception
+        assertInstanceOf(IllegalArgumentException.class, exception.getCause());
+        assertTrue(exception.getCause().getMessage().contains("'Test Return Message'"), exception.getCause().getMessage());
+        assertTrue(exception.getCause().getMessage().contains("is a return message, and Astah does not allow the operation of a return message to be set."), exception.getCause().getMessage());
+        assertTrue(exception.getCause().getMessage().contains("'" + message.getName() + "'"), exception.getCause().getMessage());
+        assertTrue(exception.getCause().getMessage().contains(message.getId()), exception.getCause().getMessage());
+        assertTrue(exception.getCause().getMessage().contains("set_name"), exception.getCause().getMessage());
+        
+        // Check that the return message was left as it was
+        assertEquals(operationBefore, returnMessage.getOperation());
     }
     
     @Test
@@ -461,41 +562,7 @@ public class MessageToolTest {
         // Check that no operation was set
         assertNull(lostMessage.getOperation());
     }
-    
-    private void assertRejectedAsReturnMessage(
-            Method toolMethod,
-            Object inputDTO,
-            String property,
-            IMessage callMessage,
-            Supplier<Object> currentValue) {
-        
-        Object valueBefore = currentValue.get();
-        
-        // ----------------------------------------
-        // Call the tool method
-        // ----------------------------------------
-        Exception exception = assertThrows(Exception.class, () -> {
-            TestSupport.instance().invokeToolMethodReturningDto(
-                toolMethod,
-                tool,
-                inputDTO,
-                MessageDTO.class);
-        });
-        
-        // Check exception
-        assertInstanceOf(IllegalArgumentException.class, exception.getCause());
-        String errorMessage = exception.getCause().getMessage();
-        assertTrue(errorMessage.contains("'Test Return Message'"));
-        assertTrue(errorMessage.contains("is a return message, and Astah does not allow the " + property + " of a return message to be set."));
-        assertTrue(errorMessage.contains("'" + callMessage.getName() + "'"));
-        assertTrue(errorMessage.contains(callMessage.getId()));
-        assertTrue(errorMessage.contains("set_name"));
-        
-        // Check that the return message was left as it was
-        assertEquals(valueBefore, currentValue.get());
-    }
-    
-    private IMessage createReturnMessageOf(IMessage callMessage) throws Exception {
+        private IMessage createReturnMessageOf(IMessage callMessage) throws Exception {
         ILinkPresentation callMessagePresentation = (ILinkPresentation) callMessage.getPresentations()[0];
         
         SequenceDiagramEditor sequenceDiagramEditor = projectAccessor.getDiagramEditorFactory().getSequenceDiagramEditor();

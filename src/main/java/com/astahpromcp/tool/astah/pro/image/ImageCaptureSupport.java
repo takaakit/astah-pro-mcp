@@ -9,6 +9,7 @@ import lombok.extern.slf4j.Slf4j;
 import net.coobird.thumbnailator.Thumbnails;
 
 import javax.imageio.ImageIO;
+import javax.imageio.ImageReadParam;
 import javax.imageio.ImageReader;
 import javax.imageio.stream.ImageInputStream;
 import javax.swing.JFrame;
@@ -97,7 +98,11 @@ public class ImageCaptureSupport {
     
     // Exports the specified diagram to a PNG file without reading its pixels: at a high export dpi they decode into hundreds of megabytes.
     public ExportedImageFile exportDiagramImageFile(String diagramId) throws Exception {
-        IDiagram astahDiagram = astahProToolSupport.getDiagram(diagramId);
+        return exportDiagramImageFile(astahProToolSupport.getDiagram(diagramId));
+    }
+    
+    // As above, for a diagram the caller has already looked up
+    private ExportedImageFile exportDiagramImageFile(IDiagram astahDiagram) throws Exception {
         Path absoluteImagePath = imageOutputDir.resolve(exportPng(astahDiagram));
         
         Dimension size = readImageSize(absoluteImagePath);
@@ -142,6 +147,26 @@ public class ImageCaptureSupport {
     
     // Reads the size from the image header, leaving the pixels undecoded
     static Dimension readImageSize(Path imagePath) throws Exception {
+        return readImage(imagePath, reader -> new Dimension(reader.getWidth(0), reader.getHeight(0)));
+    }
+    
+    // Reads the given region of the image alone, which has to lie within it.
+    static BufferedImage readImageRegion(Path imagePath, Rectangle region) throws Exception {
+        return readImage(imagePath, reader -> {
+            ImageReadParam param = reader.getDefaultReadParam();
+            param.setSourceRegion(region);
+            return reader.read(0, param);
+        });
+    }
+    
+    // What is read from an image through its reader
+    @FunctionalInterface
+    private interface ImageReading<T> {
+        T read(ImageReader reader) throws IOException;
+    }
+    
+    // Opens the image with a reader for its format, reads from it, and closes both
+    private static <T> T readImage(Path imagePath, ImageReading<T> reading) throws Exception {
         try (ImageInputStream imageInputStream = ImageIO.createImageInputStream(imagePath.toFile())) {
             Iterator<ImageReader> readers = imageInputStream == null
                     ? Collections.emptyIterator()
@@ -153,7 +178,7 @@ public class ImageCaptureSupport {
             ImageReader reader = readers.next();
             try {
                 reader.setInput(imageInputStream, true, true);
-                return new Dimension(reader.getWidth(0), reader.getHeight(0));
+                return reading.read(reader);
             } finally {
                 reader.dispose();
             }
@@ -261,12 +286,8 @@ public class ImageCaptureSupport {
             throw new Exception("Crop width and height must be positive: width=" + width + ", height=" + height);
         }
         
-        ExportedImage exported = exportDiagramImage(diagramId);
-        BufferedImage image = exported.image();
-        Rectangle2D boundRect = exported.boundRect();
-        
-        int imageWidth = image.getWidth();
-        int imageHeight = image.getHeight();
+        IDiagram astahDiagram = astahProToolSupport.getDiagram(diagramId);
+        Rectangle2D boundRect = astahDiagram.getBoundRect();
         
         double boundX = boundRect.getX();
         double boundY = boundRect.getY();
@@ -283,6 +304,11 @@ public class ImageCaptureSupport {
                 "The specified crop area extends outside the diagram bounds. The diagram bound rectangle is x=%.1f, y=%.1f, width=%.1f, height=%.1f, but the requested crop area (x=%d, y=%d, width=%d, height=%d) does not fit within it. Specify a crop area that lies inside the diagram bound rectangle (obtainable via the get_dgm_rectangle tool).",
                 boundX, boundY, boundWidth, boundHeight, x, y, width, height));
         }
+        
+        // Only the size of the exported image is read here
+        ExportedImageFile exported = exportDiagramImageFile(astahDiagram);
+        int imageWidth = exported.width();
+        int imageHeight = exported.height();
         
         // The exported image spans the diagram bound rectangle, so the image's top-left pixel (0,0) in pixel coordinates corresponds to the top-left corner of the bound rectangle (diagram coordinates boundX, boundY, which may be negative).
         // Translate the crop edges into the image's pixel coordinates.
@@ -311,8 +337,8 @@ public class ImageCaptureSupport {
         }
         
         try (ByteArrayOutputStream outputStream = new ByteArrayOutputStream()) {
-            Thumbnails.of(image)
-                    .sourceRegion(pixelX, pixelY, pixelWidth, pixelHeight)
+            BufferedImage cropped = readImageRegion(exported.path(), new Rectangle(pixelX, pixelY, pixelWidth, pixelHeight));
+            Thumbnails.of(cropped)
                     .scale(1.0)               // Keep full resolution; do not downscale.
                     .outputFormat("png")
                     .toOutputStream(outputStream);

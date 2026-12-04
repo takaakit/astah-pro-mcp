@@ -112,6 +112,9 @@ public final class McpServerConfig {
     // Maximum amount of print() output, and of error output, kept from one astah api script run.
     public static final int ASTAH_API_SCRIPT_MAX_STDOUT_BYTES = 65_536;
     
+    // Maximum size of the astah api script source, in UTF-8 bytes.
+    public static final int ASTAH_API_SCRIPT_MAX_SOURCE_BYTES = 32_768;
+    
     // Maximum time one run_mcp_tool_script (mcp tool script) run may execute
     public static final long MCP_TOOL_SCRIPT_TIMEOUT_SECONDS = 20;
     

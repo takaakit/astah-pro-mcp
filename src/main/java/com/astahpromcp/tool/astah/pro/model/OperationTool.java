@@ -179,9 +179,17 @@ public class OperationTool extends AstahToolProvider {
             });
             
         } catch (InvalidEditingException e) {
-            throw new InvalidEditingException(
-                e.getKey(),
-                e.getMessage() + " If the type is not a primitive type, create a model element with that exact name before setting it (for example, 'String' and 'List<int>').");
+            // Astah reports a type name that names no classifier with NO_TARGET_CLASSIFIER_KEY.
+            if (InvalidEditingException.NO_TARGET_CLASSIFIER_KEY.equals(e.getKey())
+                    && !param.returnTypeExpression().isBlank()) {
+                InvalidEditingException advised = new InvalidEditingException(
+                    e.getKey(),
+                    e.getMessage() + " If the type is not a primitive type, create a model element with that exact name before setting it (for example, 'String' and 'List<int>').");
+                advised.initCause(e);
+                throw advised;
+            } else {
+                throw e;
+            }
         }
         
         return OperationDTOAssembler.toDTO(astahOperation);

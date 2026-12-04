@@ -19,9 +19,9 @@ import com.change_vision.jude.api.inf.editor.ClassDiagramEditor;
 import com.change_vision.jude.api.inf.editor.SequenceDiagramEditor;
 import com.change_vision.jude.api.inf.editor.UseCaseDiagramEditor;
 import com.change_vision.jude.api.inf.editor.UseCaseModelEditor;
+import com.change_vision.jude.api.inf.exception.InvalidEditingException;
 import com.change_vision.jude.api.inf.model.IClass;
 import com.change_vision.jude.api.inf.model.IClassDiagram;
-import com.change_vision.jude.api.inf.model.IPackage;
 import com.change_vision.jude.api.inf.model.IUseCase;
 import com.change_vision.jude.api.inf.model.IUseCaseDiagram;
 import com.change_vision.jude.api.inf.presentation.ILinkPresentation;
@@ -240,10 +240,10 @@ public class LinkPresentationToolTest {
             "Association",
             "");
         
-        // Get start and end points
-        Point2D[] points = linkPresentation.getAllPoints();
-        PointIntDTO startPoint = new PointIntDTO((int)points[0].getX(), (int)points[0].getY());
-        PointIntDTO endPoint = new PointIntDTO((int)points[points.length - 1].getX(), (int)points[points.length - 1].getY());
+        // Get points
+        Point2D[] allPoints = linkPresentation.getAllPoints();
+        PointIntDTO startPoint = new PointIntDTO((int)allPoints[0].getX(), (int)allPoints[0].getY());
+        PointIntDTO endPoint = new PointIntDTO((int)allPoints[allPoints.length - 1].getX(), (int)allPoints[allPoints.length - 1].getY());
         
         // Check points before setting
         assertNotEquals(5, linkPresentation.getPoints().length);
@@ -251,12 +251,35 @@ public class LinkPresentationToolTest {
         // Under a right-angle line style Astah moves the points next to the ends into line with them, so the points are set on a straight line, where Astah keeps every point as given
         transactionSupport.run(() -> linkPresentation.setProperty(Key.LINE_SHAPE, LineStyleKind.LINE.astahValue));
         
-        setPoints(linkPresentation,
+        // Create input DTO
+        PointIntDTO[] points = {
             startPoint,
             new PointIntDTO(10, 20),
             new PointIntDTO(30, 40),
             new PointIntDTO(50, 60),
-            endPoint);
+            endPoint};
+        LinkPresentationWithPointsDTO inputDTO = new LinkPresentationWithPointsDTO(linkPresentation.getID(), List.of(points));
+        
+        // ----------------------------------------
+        // Call setAllPoints()
+        // ----------------------------------------
+        LinkPresentationDTO outputDTO = TestSupport.instance().invokeToolMethodReturningDtoAndContents(
+            setAllPoints,
+            tool,
+            inputDTO,
+            LinkPresentationDTO.class);
+        
+        // Check output DTO
+        assertNotNull(outputDTO);
+        
+        // Check that the link is drawn through the points given, in their order or its reverse
+        Point2D[] stored = linkPresentation.getPoints();
+        assertEquals(points.length, stored.length);
+        assertTrue(
+            matches(points, stored, false) || matches(points, stored, true),
+            "The stored points follow neither the given order nor its reverse."
+                + " given=" + List.of(points) + " stored=" + Arrays.toString(stored));
+        assertDrawnPointsAre(stored, outputDTO);
     }
     
     @Test
@@ -397,15 +420,16 @@ public class LinkPresentationToolTest {
         // ----------------------------------------
         // Call setLineStyle()
         // ----------------------------------------
-        Exception thrown = assertThrows(Exception.class, () ->
+        Exception exception = assertThrows(Exception.class, () -> {
             TestSupport.instance().invokeToolMethodReturningDtoAndContents(
                 setLineStyle,
                 tool,
                 new LinkPresentationWithLineStyleDTO(linkPresentation.getID(), LineStyleKind.UNKNOWN),
-                LinkPresentationDTO.class));
+                LinkPresentationDTO.class);
+        });
         
         // Check it was rejected with the line styles that can be set
-        String message = rootCauseMessageOf(thrown);
+        String message = rootCauseMessageOf(exception);
         for (LineStyleKind kind : LineStyleKind.values()) {
             if (kind == LineStyleKind.UNKNOWN) {
                 continue;
@@ -434,131 +458,251 @@ public class LinkPresentationToolTest {
         // ----------------------------------------
         // Call setLineStyle()
         // ----------------------------------------
-        Exception thrown = assertThrows(Exception.class, () ->
+        Exception exception = assertThrows(Exception.class, () -> {
             TestSupport.instance().invokeToolMethodReturningDtoAndContents(
                 setLineStyle,
                 tool,
                 new LinkPresentationWithLineStyleDTO(message.getID(), LineStyleKind.CURVE),
-                LinkPresentationDTO.class));
+                LinkPresentationDTO.class);
+        });
         
         // Check it was rejected rather than reported as set
-        String errorMessage = rootCauseMessageOf(thrown);
+        String errorMessage = rootCauseMessageOf(exception);
         assertTrue(errorMessage.contains("cannot take the line style 'curve'"), errorMessage);
         
         // Check link presentation was left as it was
         assertEquals(lineStyleBefore, message.getProperty(Key.LINE_SHAPE));
     }
     
-    // A link and the node presentations it is drawn from and to, following the arrow.
-    private record DrawnLink(
-        String kind,
-        ILinkPresentation link,
-        INodePresentation from,
-        INodePresentation to
-    ) {
+    @Test
+    void getInfo_ok_sourceEndOfUsageIsWhereTheArrowStarts() throws Exception {
+        // Create class diagram
+        IClassDiagram classDiagram = transactionSupport.call(() ->
+            classDiagramEditor.createClassDiagram(projectAccessor.getProject(), "LinkEnds"));
+        classDiagramEditor.setDiagram(classDiagram);
+        
+        // Draw classes
+        INodePresentation clientNode = transactionSupport.call(() -> classDiagramEditor.createNodePresentation(
+            basicModelEditor.createClass(projectAccessor.getProject(), "Client"), new Point2D.Double(300, 200)));
+        INodePresentation usedNode = transactionSupport.call(() -> classDiagramEditor.createNodePresentation(
+            basicModelEditor.createClass(projectAccessor.getProject(), "UsedClass"), new Point2D.Double(600, 100)));
+        
+        // Draw usage
+        ILinkPresentation usage = transactionSupport.call(() -> classDiagramEditor.createLinkPresentation(
+            basicModelEditor.createUsage((IClass) clientNode.getModel(), (IClass) usedNode.getModel(), ""), clientNode, usedNode));
+        
+        // Create input DTO
+        IdDTO inputDTO = new IdDTO(usage.getID());
+        
+        // ----------------------------------------
+        // Call getInfo()
+        // ----------------------------------------
+        LinkPresentationDTO outputDTO = TestSupport.instance().invokeToolMethodReturningDto(
+            getInfo,
+            tool,
+            inputDTO,
+            LinkPresentationDTO.class);
+        LinkPresentationGeometryDTO geometryDTO = LinkPresentationGeometryDTOAssembler.toDTO(usage);
+        
+        // Check output DTO
+        assertEquals(clientNode.getID(), outputDTO.sourceNodeEnd().id());
+        assertEquals(usedNode.getID(), outputDTO.targetNodeEnd().id());
+        assertEquals(clientNode.getID(), geometryDTO.sourceNodeEnd().id());
+        assertEquals(usedNode.getID(), geometryDTO.targetNodeEnd().id());
     }
     
     @Test
-    void getInfo_ok_sourceEndIsWhereTheArrowStarts() throws Exception {
+    void getInfo_ok_sourceEndOfDependencyIsWhereTheArrowStarts() throws Exception {
+        // Create class diagram
+        IClassDiagram classDiagram = transactionSupport.call(() ->
+            classDiagramEditor.createClassDiagram(projectAccessor.getProject(), "LinkEnds"));
+        classDiagramEditor.setDiagram(classDiagram);
+        
+        // Draw classes
+        INodePresentation clientNode = transactionSupport.call(() -> classDiagramEditor.createNodePresentation(
+            basicModelEditor.createClass(projectAccessor.getProject(), "Client"), new Point2D.Double(300, 200)));
+        INodePresentation dependedNode = transactionSupport.call(() -> classDiagramEditor.createNodePresentation(
+            basicModelEditor.createClass(projectAccessor.getProject(), "DependedClass"), new Point2D.Double(600, 300)));
+        
+        // Draw dependency
+        // Unlike createUsage and createRealization, createDependency takes the supplier first
+        ILinkPresentation dependency = transactionSupport.call(() -> classDiagramEditor.createLinkPresentation(
+            basicModelEditor.createDependency((IClass) dependedNode.getModel(), (IClass) clientNode.getModel(), ""), clientNode, dependedNode));
+        
+        // Create input DTO
+        IdDTO inputDTO = new IdDTO(dependency.getID());
+        
+        // ----------------------------------------
+        // Call getInfo()
+        // ----------------------------------------
+        LinkPresentationDTO outputDTO = TestSupport.instance().invokeToolMethodReturningDto(
+            getInfo,
+            tool,
+            inputDTO,
+            LinkPresentationDTO.class);
+        LinkPresentationGeometryDTO geometryDTO = LinkPresentationGeometryDTOAssembler.toDTO(dependency);
+        
+        // Check output DTO
+        assertEquals(clientNode.getID(), outputDTO.sourceNodeEnd().id());
+        assertEquals(dependedNode.getID(), outputDTO.targetNodeEnd().id());
+        assertEquals(clientNode.getID(), geometryDTO.sourceNodeEnd().id());
+        assertEquals(dependedNode.getID(), geometryDTO.targetNodeEnd().id());
+    }
+    
+    @Test
+    void getInfo_ok_sourceEndOfRealizationIsWhereTheArrowStarts() throws Exception {
+        // Create class diagram
+        IClassDiagram classDiagram = transactionSupport.call(() ->
+            classDiagramEditor.createClassDiagram(projectAccessor.getProject(), "LinkEnds"));
+        classDiagramEditor.setDiagram(classDiagram);
+        
+        // Draw class
+        INodePresentation clientNode = transactionSupport.call(() -> classDiagramEditor.createNodePresentation(
+            basicModelEditor.createClass(projectAccessor.getProject(), "Client"), new Point2D.Double(300, 200)));
+        
+        // Draw interface
+        INodePresentation realizedNode = transactionSupport.call(() -> classDiagramEditor.createNodePresentation(
+            basicModelEditor.createInterface(projectAccessor.getProject(), "RealizedInterface"), new Point2D.Double(300, 0)));
+        
+        // Draw realization
+        ILinkPresentation realization = transactionSupport.call(() -> classDiagramEditor.createLinkPresentation(
+            basicModelEditor.createRealization((IClass) clientNode.getModel(), (IClass) realizedNode.getModel(), ""), clientNode, realizedNode));
+        
+        // Create input DTO
+        IdDTO inputDTO = new IdDTO(realization.getID());
+        
+        // ----------------------------------------
+        // Call getInfo()
+        // ----------------------------------------
+        LinkPresentationDTO outputDTO = TestSupport.instance().invokeToolMethodReturningDto(
+            getInfo,
+            tool,
+            inputDTO,
+            LinkPresentationDTO.class);
+        LinkPresentationGeometryDTO geometryDTO = LinkPresentationGeometryDTOAssembler.toDTO(realization);
+        
+        // Check output DTO
+        assertEquals(clientNode.getID(), outputDTO.sourceNodeEnd().id());
+        assertEquals(realizedNode.getID(), outputDTO.targetNodeEnd().id());
+        assertEquals(clientNode.getID(), geometryDTO.sourceNodeEnd().id());
+        assertEquals(realizedNode.getID(), geometryDTO.targetNodeEnd().id());
+    }
+    
+    @Test
+    void getInfo_ok_sourceEndOfGeneralizationIsWhereTheArrowStarts() throws Exception {
+        // Create class diagram
+        IClassDiagram classDiagram = transactionSupport.call(() ->
+            classDiagramEditor.createClassDiagram(projectAccessor.getProject(), "LinkEnds"));
+        classDiagramEditor.setDiagram(classDiagram);
+        
+        // Draw classes
+        INodePresentation clientNode = transactionSupport.call(() -> classDiagramEditor.createNodePresentation(
+            basicModelEditor.createClass(projectAccessor.getProject(), "Client"), new Point2D.Double(300, 200)));
+        INodePresentation subNode = transactionSupport.call(() -> classDiagramEditor.createNodePresentation(
+            basicModelEditor.createClass(projectAccessor.getProject(), "SubClass"), new Point2D.Double(300, 400)));
+        
+        // Draw generalization
+        ILinkPresentation generalization = transactionSupport.call(() -> classDiagramEditor.createLinkPresentation(
+            basicModelEditor.createGeneralization((IClass) subNode.getModel(), (IClass) clientNode.getModel(), ""), subNode, clientNode));
+        
+        // Create input DTO
+        IdDTO inputDTO = new IdDTO(generalization.getID());
+        
+        // ----------------------------------------
+        // Call getInfo()
+        // ----------------------------------------
+        LinkPresentationDTO outputDTO = TestSupport.instance().invokeToolMethodReturningDto(
+            getInfo,
+            tool,
+            inputDTO,
+            LinkPresentationDTO.class);
+        LinkPresentationGeometryDTO geometryDTO = LinkPresentationGeometryDTOAssembler.toDTO(generalization);
+        
+        // Check output DTO
+        assertEquals(subNode.getID(), outputDTO.sourceNodeEnd().id());
+        assertEquals(clientNode.getID(), outputDTO.targetNodeEnd().id());
+        assertEquals(subNode.getID(), geometryDTO.sourceNodeEnd().id());
+        assertEquals(clientNode.getID(), geometryDTO.targetNodeEnd().id());
+    }
+    
+    @Test
+    void getInfo_ok_sourceEndOfIncludeIsWhereTheArrowStarts() throws Exception {
         UseCaseModelEditor useCaseModelEditor = projectAccessor.getModelEditorFactory().getUseCaseModelEditor();
         UseCaseDiagramEditor useCaseDiagramEditor = projectAccessor.getDiagramEditorFactory().getUseCaseDiagramEditor();
         
-        List<DrawnLink> drawnLinks = transactionSupport.call(() -> {
-            IPackage rootPackage = projectAccessor.getProject();
-            
-            IClassDiagram classDiagram = classDiagramEditor.createClassDiagram(rootPackage, "LinkEnds");
-            classDiagramEditor.setDiagram(classDiagram);
-            IClass client = basicModelEditor.createClass(rootPackage, "Client");
-            IClass usedClass = basicModelEditor.createClass(rootPackage, "UsedClass");
-            IClass dependedClass = basicModelEditor.createClass(rootPackage, "DependedClass");
-            IClass realizedInterface = basicModelEditor.createInterface(rootPackage, "RealizedInterface");
-            IClass subClass = basicModelEditor.createClass(rootPackage, "SubClass");
-            INodePresentation clientNode = classDiagramEditor.createNodePresentation(client, new Point2D.Double(300, 200));
-            INodePresentation usedNode = classDiagramEditor.createNodePresentation(usedClass, new Point2D.Double(600, 100));
-            INodePresentation dependedNode = classDiagramEditor.createNodePresentation(dependedClass, new Point2D.Double(600, 300));
-            INodePresentation realizedNode = classDiagramEditor.createNodePresentation(realizedInterface, new Point2D.Double(300, 0));
-            INodePresentation subNode = classDiagramEditor.createNodePresentation(subClass, new Point2D.Double(300, 400));
-            
-            IUseCaseDiagram useCaseDiagram = useCaseDiagramEditor.createUseCaseDiagram(rootPackage, "LinkEndsUseCases");
-            useCaseDiagramEditor.setDiagram(useCaseDiagram);
-            IUseCase baseUseCase = useCaseModelEditor.createUseCase(rootPackage, "BaseUseCase");
-            IUseCase includedUseCase = useCaseModelEditor.createUseCase(rootPackage, "IncludedUseCase");
-            IUseCase extendingUseCase = useCaseModelEditor.createUseCase(rootPackage, "ExtendingUseCase");
-            INodePresentation baseNode = useCaseDiagramEditor.createNodePresentation(baseUseCase, new Point2D.Double(0, 100));
-            INodePresentation includedNode = useCaseDiagramEditor.createNodePresentation(includedUseCase, new Point2D.Double(400, 0));
-            INodePresentation extendingNode = useCaseDiagramEditor.createNodePresentation(extendingUseCase, new Point2D.Double(400, 200));
-            
-            // Unlike createUsage and createRealization, createDependency takes the supplier first
-            return List.of(
-                new DrawnLink("Usage", classDiagramEditor.createLinkPresentation(
-                    basicModelEditor.createUsage(client, usedClass, ""), clientNode, usedNode), clientNode, usedNode),
-                new DrawnLink("Dependency", classDiagramEditor.createLinkPresentation(
-                    basicModelEditor.createDependency(dependedClass, client, ""), clientNode, dependedNode), clientNode, dependedNode),
-                new DrawnLink("Realization", classDiagramEditor.createLinkPresentation(
-                    basicModelEditor.createRealization(client, realizedInterface, ""), clientNode, realizedNode), clientNode, realizedNode),
-                new DrawnLink("Generalization", classDiagramEditor.createLinkPresentation(
-                    basicModelEditor.createGeneralization(subClass, client, ""), subNode, clientNode), subNode, clientNode),
-                new DrawnLink("Include", useCaseDiagramEditor.createLinkPresentation(
-                    useCaseModelEditor.createInclude(baseUseCase, includedUseCase, ""), baseNode, includedNode), baseNode, includedNode),
-                new DrawnLink("Extend", useCaseDiagramEditor.createLinkPresentation(
-                    useCaseModelEditor.createExtend(extendingUseCase, baseUseCase, ""), extendingNode, baseNode), extendingNode, baseNode));
-        });
+        // Create use case diagram
+        IUseCaseDiagram useCaseDiagram = transactionSupport.call(() ->
+            useCaseDiagramEditor.createUseCaseDiagram(projectAccessor.getProject(), "LinkEndsUseCases"));
+        useCaseDiagramEditor.setDiagram(useCaseDiagram);
         
-        for (DrawnLink drawnLink : drawnLinks) {
-            // ----------------------------------------
-            // Call getInfo()
-            // ----------------------------------------
-            LinkPresentationDTO outputDTO = TestSupport.instance().invokeToolMethodReturningDto(
-                getInfo,
-                tool,
-                new IdDTO(drawnLink.link().getID()),
-                LinkPresentationDTO.class);
-            LinkPresentationGeometryDTO geometryDTO = LinkPresentationGeometryDTOAssembler.toDTO(drawnLink.link());
-            
-            // Check output DTO
-            assertEquals(drawnLink.from().getID(), outputDTO.sourceNodeEnd().id(), drawnLink.kind());
-            assertEquals(drawnLink.to().getID(), outputDTO.targetNodeEnd().id(), drawnLink.kind());
-            assertEquals(drawnLink.from().getID(), geometryDTO.sourceNodeEnd().id(), drawnLink.kind());
-            assertEquals(drawnLink.to().getID(), geometryDTO.targetNodeEnd().id(), drawnLink.kind());
-        }
+        // Draw use cases
+        INodePresentation baseNode = transactionSupport.call(() -> useCaseDiagramEditor.createNodePresentation(
+            useCaseModelEditor.createUseCase(projectAccessor.getProject(), "BaseUseCase"), new Point2D.Double(0, 100)));
+        INodePresentation includedNode = transactionSupport.call(() -> useCaseDiagramEditor.createNodePresentation(
+            useCaseModelEditor.createUseCase(projectAccessor.getProject(), "IncludedUseCase"), new Point2D.Double(400, 0)));
+        
+        // Draw include
+        ILinkPresentation include = transactionSupport.call(() -> useCaseDiagramEditor.createLinkPresentation(
+            useCaseModelEditor.createInclude((IUseCase) baseNode.getModel(), (IUseCase) includedNode.getModel(), ""), baseNode, includedNode));
+        
+        // Create input DTO
+        IdDTO inputDTO = new IdDTO(include.getID());
+        
+        // ----------------------------------------
+        // Call getInfo()
+        // ----------------------------------------
+        LinkPresentationDTO outputDTO = TestSupport.instance().invokeToolMethodReturningDto(
+            getInfo,
+            tool,
+            inputDTO,
+            LinkPresentationDTO.class);
+        LinkPresentationGeometryDTO geometryDTO = LinkPresentationGeometryDTOAssembler.toDTO(include);
+        
+        // Check output DTO
+        assertEquals(baseNode.getID(), outputDTO.sourceNodeEnd().id());
+        assertEquals(includedNode.getID(), outputDTO.targetNodeEnd().id());
+        assertEquals(baseNode.getID(), geometryDTO.sourceNodeEnd().id());
+        assertEquals(includedNode.getID(), geometryDTO.targetNodeEnd().id());
     }
     
-    // Two classes on a class diagram of their own, with a generalization and an association drawn between them.
-    private record TwoClassFixture(
-        INodePresentation subNode,
-        INodePresentation superNode,
-        ILinkPresentation generalization,
-        ILinkPresentation association) {
-    }
-    
-    private TwoClassFixture createTwoClassFixture(int superX, int superY, int subX, int subY) throws Exception {
-        return transactionSupport.call(() -> {
-            IPackage rootPackage = projectAccessor.getProject();
-            long stamp = System.nanoTime();
-            
-            IClassDiagram diagram = classDiagramEditor.createClassDiagram(rootPackage, "PointOrder" + stamp);
-            classDiagramEditor.setDiagram(diagram);
-            
-            IClass superClass = basicModelEditor.createClass(rootPackage, "Super" + stamp);
-            IClass subClass = basicModelEditor.createClass(rootPackage, "Sub" + stamp);
-            
-            INodePresentation superNode = classDiagramEditor.createNodePresentation(
-                superClass, new Point2D.Double(superX, superY));
-            INodePresentation subNode = classDiagramEditor.createNodePresentation(
-                subClass, new Point2D.Double(subX, subY));
-            
-            ILinkPresentation generalization = classDiagramEditor.createLinkPresentation(
-                basicModelEditor.createGeneralization(subClass, superClass, ""),
-                subNode,
-                superNode);
-            
-            ILinkPresentation association = classDiagramEditor.createLinkPresentation(
-                basicModelEditor.createAssociation(subClass, superClass, "", "", ""),
-                subNode,
-                superNode);
-            
-            return new TwoClassFixture(subNode, superNode, generalization, association);
-        });
+    @Test
+    void getInfo_ok_sourceEndOfExtendIsWhereTheArrowStarts() throws Exception {
+        UseCaseModelEditor useCaseModelEditor = projectAccessor.getModelEditorFactory().getUseCaseModelEditor();
+        UseCaseDiagramEditor useCaseDiagramEditor = projectAccessor.getDiagramEditorFactory().getUseCaseDiagramEditor();
+        
+        // Create use case diagram
+        IUseCaseDiagram useCaseDiagram = transactionSupport.call(() ->
+            useCaseDiagramEditor.createUseCaseDiagram(projectAccessor.getProject(), "LinkEndsUseCases"));
+        useCaseDiagramEditor.setDiagram(useCaseDiagram);
+        
+        // Draw use cases
+        INodePresentation baseNode = transactionSupport.call(() -> useCaseDiagramEditor.createNodePresentation(
+            useCaseModelEditor.createUseCase(projectAccessor.getProject(), "BaseUseCase"), new Point2D.Double(0, 100)));
+        INodePresentation extendingNode = transactionSupport.call(() -> useCaseDiagramEditor.createNodePresentation(
+            useCaseModelEditor.createUseCase(projectAccessor.getProject(), "ExtendingUseCase"), new Point2D.Double(400, 200)));
+        
+        // Draw extend
+        ILinkPresentation extend = transactionSupport.call(() -> useCaseDiagramEditor.createLinkPresentation(
+            useCaseModelEditor.createExtend((IUseCase) extendingNode.getModel(), (IUseCase) baseNode.getModel(), ""), extendingNode, baseNode));
+        
+        // Create input DTO
+        IdDTO inputDTO = new IdDTO(extend.getID());
+        
+        // ----------------------------------------
+        // Call getInfo()
+        // ----------------------------------------
+        LinkPresentationDTO outputDTO = TestSupport.instance().invokeToolMethodReturningDto(
+            getInfo,
+            tool,
+            inputDTO,
+            LinkPresentationDTO.class);
+        LinkPresentationGeometryDTO geometryDTO = LinkPresentationGeometryDTOAssembler.toDTO(extend);
+        
+        // Check output DTO
+        assertEquals(extendingNode.getID(), outputDTO.sourceNodeEnd().id());
+        assertEquals(baseNode.getID(), outputDTO.targetNodeEnd().id());
+        assertEquals(extendingNode.getID(), geometryDTO.sourceNodeEnd().id());
+        assertEquals(baseNode.getID(), geometryDTO.targetNodeEnd().id());
     }
     
     private static PointIntDTO centreOf(INodePresentation nodePresentation) {
@@ -566,25 +710,6 @@ public class LinkPresentationToolTest {
         return new PointIntDTO(
             (int) (rectangle.getX() + rectangle.getWidth() / 2),
             (int) (rectangle.getY() + rectangle.getHeight() / 2));
-    }
-    
-    // Sets the points through the tool and checks that the link ends up drawn through exactly those points.
-    private void setPoints(ILinkPresentation linkPresentation, PointIntDTO... points) throws Exception {
-        LinkPresentationDTO outputDTO = TestSupport.instance().invokeToolMethodReturningDtoAndContents(
-            setAllPoints,
-            tool,
-            new LinkPresentationWithPointsDTO(linkPresentation.getID(), List.of(points)),
-            LinkPresentationDTO.class);
-        
-        assertNotNull(outputDTO);
-        
-        Point2D[] stored = linkPresentation.getPoints();
-        assertEquals(points.length, stored.length);
-        assertTrue(
-            matches(points, stored, false) || matches(points, stored, true),
-            "The stored points follow neither the given order nor its reverse."
-                + " given=" + List.of(points) + " stored=" + Arrays.toString(stored));
-        assertDrawnPointsAre(stored, outputDTO);
     }
     
     // The returned link presentation must show the points the link was left with, not the ones it had before the call
@@ -620,141 +745,465 @@ public class LinkPresentationToolTest {
     
     @Test
     void setAllPoints_ok_generalizationInSourceToTargetOrder() throws Exception {
-        TwoClassFixture fixture = createTwoClassFixture(400, 60, 400, 300);
+        // Create class diagram
+        IClassDiagram classDiagram = transactionSupport.call(() ->
+            classDiagramEditor.createClassDiagram(projectAccessor.getProject(), "PointOrder"));
+        classDiagramEditor.setDiagram(classDiagram);
         
+        // Draw classes
+        INodePresentation superNode = transactionSupport.call(() -> classDiagramEditor.createNodePresentation(
+            basicModelEditor.createClass(projectAccessor.getProject(), "Super"), new Point2D.Double(400, 60)));
+        INodePresentation subNode = transactionSupport.call(() -> classDiagramEditor.createNodePresentation(
+            basicModelEditor.createClass(projectAccessor.getProject(), "Sub"), new Point2D.Double(400, 300)));
+        
+        // Draw generalization
+        ILinkPresentation generalization = transactionSupport.call(() -> classDiagramEditor.createLinkPresentation(
+            basicModelEditor.createGeneralization((IClass) subNode.getModel(), (IClass) superNode.getModel(), ""), subNode, superNode));
+        
+        // Create input DTO
         // The order reported for a generalization: the sub class end first. Astah rejects this order, so the tool has to retry it reversed.
-        setPoints(fixture.generalization(),
-            centreOf(fixture.subNode()),
+        PointIntDTO[] points = {
+            centreOf(subNode),
             new PointIntDTO(250, 200),
-            centreOf(fixture.superNode()));
-    }
-    
-    @Test
-    void setAllPoints_ok_generalizationInReverseOrder() throws Exception {
-        TwoClassFixture fixture = createTwoClassFixture(400, 60, 400, 300);
+            centreOf(superNode)};
+        LinkPresentationWithPointsDTO inputDTO = new LinkPresentationWithPointsDTO(generalization.getID(), List.of(points));
         
-        // The order Astah itself holds for a generalization: the super class end first.
-        setPoints(fixture.generalization(),
-            centreOf(fixture.superNode()),
-            new PointIntDTO(250, 200),
-            centreOf(fixture.subNode()));
-    }
-    
-    @Test
-    void setAllPoints_ok_associationInBothOrders() throws Exception {
-        TwoClassFixture fixture = createTwoClassFixture(400, 60, 400, 300);
-        
-        setPoints(fixture.association(),
-            centreOf(fixture.subNode()),
-            new PointIntDTO(600, 200),
-            centreOf(fixture.superNode()));
-        
-        setPoints(fixture.association(),
-            centreOf(fixture.superNode()),
-            new PointIntDTO(650, 200),
-            centreOf(fixture.subNode()));
-    }
-    
-    @Test
-    void setAllPoints_ok_endsWithOverlappingRectangles() throws Exception {
-        // Placed so that the two rectangles overlap, which leaves the order undecidable from geometry alone.
-        TwoClassFixture fixture = createTwoClassFixture(100, 100, 130, 110);
-        
-        setPoints(fixture.generalization(),
-            centreOf(fixture.subNode()),
-            new PointIntDTO(60, 250),
-            centreOf(fixture.superNode()));
-        
-        setPoints(fixture.generalization(),
-            centreOf(fixture.superNode()),
-            new PointIntDTO(80, 260),
-            centreOf(fixture.subNode()));
-    }
-    
-    @Test
-    void setAllPoints_ok_selfLink() throws Exception {
-        // Both ends of the link are one and the same node presentation.
-        ILinkPresentation selfLink = transactionSupport.call(() -> {
-            IPackage rootPackage = projectAccessor.getProject();
-            long stamp = System.nanoTime();
-            
-            IClassDiagram diagram = classDiagramEditor.createClassDiagram(rootPackage, "SelfLink" + stamp);
-            classDiagramEditor.setDiagram(diagram);
-            
-            IClass selfClass = basicModelEditor.createClass(rootPackage, "Self" + stamp);
-            INodePresentation selfNode = classDiagramEditor.createNodePresentation(
-                selfClass, new Point2D.Double(500, 300));
-            
-            return classDiagramEditor.createLinkPresentation(
-                basicModelEditor.createAssociation(selfClass, selfClass, "", "", ""),
-                selfNode,
-                selfNode);
-        });
-        
-        assertEquals(selfLink.getSourceEnd().getID(), selfLink.getTargetEnd().getID());
-        
-        // Both ends have to sit inside the one rectangle, so they are taken from it.
-        Rectangle2D rectangle = ((INodePresentation) selfLink.getSourceEnd()).getRectangle();
-        int insideY = (int) (rectangle.getY() + rectangle.getHeight() / 2);
-        PointIntDTO left = new PointIntDTO((int) (rectangle.getX() + rectangle.getWidth() * 0.3), insideY);
-        PointIntDTO right = new PointIntDTO((int) (rectangle.getX() + rectangle.getWidth() * 0.7), insideY);
-        int aboveY = (int) rectangle.getY() - 30;
-        
-        // Astah works the ends of a self loop out for itself and moves them along the rectangle, so the stored ends are checked against the rectangle, and only the points between them against the exact points given.
-        setSelfLoopPoints(selfLink, rectangle,
-            left, new PointIntDTO(left.x(), aboveY), new PointIntDTO(right.x(), aboveY), right);
-        setSelfLoopPoints(selfLink, rectangle,
-            right, new PointIntDTO(right.x(), aboveY - 5), new PointIntDTO(left.x(), aboveY - 5), left);
-    }
-    
-    private void setSelfLoopPoints(ILinkPresentation linkPresentation, Rectangle2D rectangle, PointIntDTO... points) throws Exception {
+        // ----------------------------------------
+        // Call setAllPoints()
+        // ----------------------------------------
         LinkPresentationDTO outputDTO = TestSupport.instance().invokeToolMethodReturningDtoAndContents(
             setAllPoints,
             tool,
-            new LinkPresentationWithPointsDTO(linkPresentation.getID(), List.of(points)),
+            inputDTO,
             LinkPresentationDTO.class);
         
+        // Check output DTO
         assertNotNull(outputDTO);
         
-        Point2D[] stored = linkPresentation.getPoints();
+        // Check that the link is drawn through the points given, in their order or its reverse
+        Point2D[] stored = generalization.getPoints();
         assertEquals(points.length, stored.length);
-        assertTrue(rectangle.contains(stored[0]), "The first point is outside the rectangle: " + stored[0]);
-        assertTrue(rectangle.contains(stored[stored.length - 1]), "The last point is outside the rectangle: " + stored[stored.length - 1]);
-        
-        // When Astah slides an end along the rectangle, the point next to it slides with it, so only the height of the loop is kept as given.
-        // The calls give their loops different heights, so a point left from an earlier call is noticed here.
-        for (int i = 1; i < stored.length - 1; i++) {
-            assertEquals(points[i].y(), stored[i].getY(), 0.5,
-                "The loop is not at the height given. given=" + List.of(points) + " stored=" + Arrays.toString(stored));
-        }
+        assertTrue(
+            matches(points, stored, false) || matches(points, stored, true),
+            "The stored points follow neither the given order nor its reverse."
+                + " given=" + List.of(points) + " stored=" + Arrays.toString(stored));
         assertDrawnPointsAre(stored, outputDTO);
     }
     
     @Test
-    void setAllPoints_ng_pointsOutsideBothRectangles() throws Exception {
-        TwoClassFixture fixture = createTwoClassFixture(400, 60, 400, 300);
+    void setAllPoints_ok_generalizationInReverseOrder() throws Exception {
+        // Create class diagram
+        IClassDiagram classDiagram = transactionSupport.call(() ->
+            classDiagramEditor.createClassDiagram(projectAccessor.getProject(), "PointOrder"));
+        classDiagramEditor.setDiagram(classDiagram);
         
+        // Draw classes
+        INodePresentation superNode = transactionSupport.call(() -> classDiagramEditor.createNodePresentation(
+            basicModelEditor.createClass(projectAccessor.getProject(), "Super"), new Point2D.Double(400, 60)));
+        INodePresentation subNode = transactionSupport.call(() -> classDiagramEditor.createNodePresentation(
+            basicModelEditor.createClass(projectAccessor.getProject(), "Sub"), new Point2D.Double(400, 300)));
+        
+        // Draw generalization
+        ILinkPresentation generalization = transactionSupport.call(() -> classDiagramEditor.createLinkPresentation(
+            basicModelEditor.createGeneralization((IClass) subNode.getModel(), (IClass) superNode.getModel(), ""), subNode, superNode));
+        
+        // Create input DTO
+        // The order Astah itself holds for a generalization: the super class end first.
+        PointIntDTO[] points = {
+            centreOf(superNode),
+            new PointIntDTO(250, 200),
+            centreOf(subNode)};
+        LinkPresentationWithPointsDTO inputDTO = new LinkPresentationWithPointsDTO(generalization.getID(), List.of(points));
+        
+        // ----------------------------------------
+        // Call setAllPoints()
+        // ----------------------------------------
+        LinkPresentationDTO outputDTO = TestSupport.instance().invokeToolMethodReturningDtoAndContents(
+            setAllPoints,
+            tool,
+            inputDTO,
+            LinkPresentationDTO.class);
+        
+        // Check output DTO
+        assertNotNull(outputDTO);
+        
+        // Check that the link is drawn through the points given, in their order or its reverse
+        Point2D[] stored = generalization.getPoints();
+        assertEquals(points.length, stored.length);
+        assertTrue(
+            matches(points, stored, false) || matches(points, stored, true),
+            "The stored points follow neither the given order nor its reverse."
+                + " given=" + List.of(points) + " stored=" + Arrays.toString(stored));
+        assertDrawnPointsAre(stored, outputDTO);
+    }
+    
+    @Test
+    void setAllPoints_ok_associationInBothOrders() throws Exception {
+        // Create class diagram
+        IClassDiagram classDiagram = transactionSupport.call(() ->
+            classDiagramEditor.createClassDiagram(projectAccessor.getProject(), "PointOrder"));
+        classDiagramEditor.setDiagram(classDiagram);
+        
+        // Draw classes
+        INodePresentation superNode = transactionSupport.call(() -> classDiagramEditor.createNodePresentation(
+            basicModelEditor.createClass(projectAccessor.getProject(), "Super"), new Point2D.Double(400, 60)));
+        INodePresentation subNode = transactionSupport.call(() -> classDiagramEditor.createNodePresentation(
+            basicModelEditor.createClass(projectAccessor.getProject(), "Sub"), new Point2D.Double(400, 300)));
+        
+        // Draw association
+        ILinkPresentation association = transactionSupport.call(() -> classDiagramEditor.createLinkPresentation(
+            basicModelEditor.createAssociation((IClass) subNode.getModel(), (IClass) superNode.getModel(), "", "", ""), subNode, superNode));
+        
+        // Create input DTOs
+        PointIntDTO[] subToSuperPoints = {
+            centreOf(subNode),
+            new PointIntDTO(600, 200),
+            centreOf(superNode)};
+        PointIntDTO[] superToSubPoints = {
+            centreOf(superNode),
+            new PointIntDTO(650, 200),
+            centreOf(subNode)};
+        
+        // ----------------------------------------
+        // Call setAllPoints() from the sub class end
+        // ----------------------------------------
+        LinkPresentationDTO subToSuperOutputDTO = TestSupport.instance().invokeToolMethodReturningDtoAndContents(
+            setAllPoints,
+            tool,
+            new LinkPresentationWithPointsDTO(association.getID(), List.of(subToSuperPoints)),
+            LinkPresentationDTO.class);
+        
+        // Check output DTO
+        assertNotNull(subToSuperOutputDTO);
+        
+        // Check that the link is drawn through the points given, in their order or its reverse
+        Point2D[] subToSuperStored = association.getPoints();
+        assertEquals(subToSuperPoints.length, subToSuperStored.length);
+        assertTrue(
+            matches(subToSuperPoints, subToSuperStored, false) || matches(subToSuperPoints, subToSuperStored, true),
+            "The stored points follow neither the given order nor its reverse."
+                + " given=" + List.of(subToSuperPoints) + " stored=" + Arrays.toString(subToSuperStored));
+        assertDrawnPointsAre(subToSuperStored, subToSuperOutputDTO);
+        
+        // ----------------------------------------
+        // Call setAllPoints() from the super class end
+        // ----------------------------------------
+        LinkPresentationDTO superToSubOutputDTO = TestSupport.instance().invokeToolMethodReturningDtoAndContents(
+            setAllPoints,
+            tool,
+            new LinkPresentationWithPointsDTO(association.getID(), List.of(superToSubPoints)),
+            LinkPresentationDTO.class);
+        
+        // Check output DTO
+        assertNotNull(superToSubOutputDTO);
+        
+        // Check that the link is drawn through the points given, in their order or its reverse
+        Point2D[] superToSubStored = association.getPoints();
+        assertEquals(superToSubPoints.length, superToSubStored.length);
+        assertTrue(
+            matches(superToSubPoints, superToSubStored, false) || matches(superToSubPoints, superToSubStored, true),
+            "The stored points follow neither the given order nor its reverse."
+                + " given=" + List.of(superToSubPoints) + " stored=" + Arrays.toString(superToSubStored));
+        assertDrawnPointsAre(superToSubStored, superToSubOutputDTO);
+    }
+    
+    @Test
+    void setAllPoints_ok_endsWithOverlappingRectangles() throws Exception {
+        // Create class diagram
+        IClassDiagram classDiagram = transactionSupport.call(() ->
+            classDiagramEditor.createClassDiagram(projectAccessor.getProject(), "PointOrder"));
+        classDiagramEditor.setDiagram(classDiagram);
+        
+        // Draw classes
+        // Placed so that the two rectangles overlap, which leaves the order undecidable from geometry alone.
+        INodePresentation superNode = transactionSupport.call(() -> classDiagramEditor.createNodePresentation(
+            basicModelEditor.createClass(projectAccessor.getProject(), "Super"), new Point2D.Double(100, 100)));
+        INodePresentation subNode = transactionSupport.call(() -> classDiagramEditor.createNodePresentation(
+            basicModelEditor.createClass(projectAccessor.getProject(), "Sub"), new Point2D.Double(130, 110)));
+        
+        // Draw generalization
+        ILinkPresentation generalization = transactionSupport.call(() -> classDiagramEditor.createLinkPresentation(
+            basicModelEditor.createGeneralization((IClass) subNode.getModel(), (IClass) superNode.getModel(), ""), subNode, superNode));
+        
+        // Create input DTOs
+        PointIntDTO[] subToSuperPoints = {
+            centreOf(subNode),
+            new PointIntDTO(60, 250),
+            centreOf(superNode)};
+        PointIntDTO[] superToSubPoints = {
+            centreOf(superNode),
+            new PointIntDTO(80, 260),
+            centreOf(subNode)};
+        
+        // ----------------------------------------
+        // Call setAllPoints() from the sub class end
+        // ----------------------------------------
+        LinkPresentationDTO subToSuperOutputDTO = TestSupport.instance().invokeToolMethodReturningDtoAndContents(
+            setAllPoints,
+            tool,
+            new LinkPresentationWithPointsDTO(generalization.getID(), List.of(subToSuperPoints)),
+            LinkPresentationDTO.class);
+        
+        // Check output DTO
+        assertNotNull(subToSuperOutputDTO);
+        
+        // Check that the link is drawn through the points given, in their order or its reverse
+        Point2D[] subToSuperStored = generalization.getPoints();
+        assertEquals(subToSuperPoints.length, subToSuperStored.length);
+        assertTrue(
+            matches(subToSuperPoints, subToSuperStored, false) || matches(subToSuperPoints, subToSuperStored, true),
+            "The stored points follow neither the given order nor its reverse."
+                + " given=" + List.of(subToSuperPoints) + " stored=" + Arrays.toString(subToSuperStored));
+        assertDrawnPointsAre(subToSuperStored, subToSuperOutputDTO);
+        
+        // ----------------------------------------
+        // Call setAllPoints() from the super class end
+        // ----------------------------------------
+        LinkPresentationDTO superToSubOutputDTO = TestSupport.instance().invokeToolMethodReturningDtoAndContents(
+            setAllPoints,
+            tool,
+            new LinkPresentationWithPointsDTO(generalization.getID(), List.of(superToSubPoints)),
+            LinkPresentationDTO.class);
+        
+        // Check output DTO
+        assertNotNull(superToSubOutputDTO);
+        
+        // Check that the link is drawn through the points given, in their order or its reverse
+        Point2D[] superToSubStored = generalization.getPoints();
+        assertEquals(superToSubPoints.length, superToSubStored.length);
+        assertTrue(
+            matches(superToSubPoints, superToSubStored, false) || matches(superToSubPoints, superToSubStored, true),
+            "The stored points follow neither the given order nor its reverse."
+                + " given=" + List.of(superToSubPoints) + " stored=" + Arrays.toString(superToSubStored));
+        assertDrawnPointsAre(superToSubStored, superToSubOutputDTO);
+    }
+    
+    @Test
+    void setAllPoints_ok_selfLink() throws Exception {
+        // Create class diagram
+        IClassDiagram classDiagram = transactionSupport.call(() ->
+            classDiagramEditor.createClassDiagram(projectAccessor.getProject(), "SelfLink"));
+        classDiagramEditor.setDiagram(classDiagram);
+        
+        // Draw class
+        INodePresentation selfNode = transactionSupport.call(() -> classDiagramEditor.createNodePresentation(
+            basicModelEditor.createClass(projectAccessor.getProject(), "Self"), new Point2D.Double(500, 300)));
+        
+        // Draw association
+        // Both ends of the link are one and the same node presentation.
+        ILinkPresentation selfLink = transactionSupport.call(() -> classDiagramEditor.createLinkPresentation(
+            basicModelEditor.createAssociation((IClass) selfNode.getModel(), (IClass) selfNode.getModel(), "", "", ""), selfNode, selfNode));
+        assertEquals(selfLink.getSourceEnd().getID(), selfLink.getTargetEnd().getID());
+        
+        // Create input DTOs
+        // Both ends have to sit inside the one rectangle, so they are taken from it.
+        Rectangle2D rectangle = selfNode.getRectangle();
+        int insideY = (int) (rectangle.getY() + rectangle.getHeight() / 2);
+        PointIntDTO left = new PointIntDTO((int) (rectangle.getX() + rectangle.getWidth() * 0.3), insideY);
+        PointIntDTO right = new PointIntDTO((int) (rectangle.getX() + rectangle.getWidth() * 0.7), insideY);
+        int aboveY = (int) rectangle.getY() - 30;
+        PointIntDTO[] leftToRightPoints = {
+            left,
+            new PointIntDTO(left.x(), aboveY),
+            new PointIntDTO(right.x(), aboveY),
+            right};
+        PointIntDTO[] rightToLeftPoints = {
+            right,
+            new PointIntDTO(right.x(), aboveY - 5),
+            new PointIntDTO(left.x(), aboveY - 5),
+            left};
+        
+        // ----------------------------------------
+        // Call setAllPoints() from the left end
+        // ----------------------------------------
+        LinkPresentationDTO leftToRightOutputDTO = TestSupport.instance().invokeToolMethodReturningDtoAndContents(
+            setAllPoints,
+            tool,
+            new LinkPresentationWithPointsDTO(selfLink.getID(), List.of(leftToRightPoints)),
+            LinkPresentationDTO.class);
+        
+        // Check output DTO
+        assertNotNull(leftToRightOutputDTO);
+        
+        // Check that both ends are inside the rectangle, and the loop at the height given
+        // Astah works the ends of a self loop out for itself and moves them along the rectangle, so the stored ends are checked against the rectangle, and only the points between them against the exact points given.
+        // When Astah slides an end along the rectangle, the point next to it slides with it, so only the height of the loop is kept as given.
+        Point2D[] leftToRightStored = selfLink.getPoints();
+        assertEquals(leftToRightPoints.length, leftToRightStored.length);
+        assertTrue(rectangle.contains(leftToRightStored[0]), "The first point is outside the rectangle: " + leftToRightStored[0]);
+        assertTrue(rectangle.contains(leftToRightStored[leftToRightStored.length - 1]), "The last point is outside the rectangle: " + leftToRightStored[leftToRightStored.length - 1]);
+        for (int i = 1; i < leftToRightStored.length - 1; i++) {
+            assertEquals(leftToRightPoints[i].y(), leftToRightStored[i].getY(), 0.5,
+                "The loop is not at the height given. given=" + List.of(leftToRightPoints) + " stored=" + Arrays.toString(leftToRightStored));
+        }
+        assertDrawnPointsAre(leftToRightStored, leftToRightOutputDTO);
+        
+        // ----------------------------------------
+        // Call setAllPoints() from the right end
+        // ----------------------------------------
+        LinkPresentationDTO rightToLeftOutputDTO = TestSupport.instance().invokeToolMethodReturningDtoAndContents(
+            setAllPoints,
+            tool,
+            new LinkPresentationWithPointsDTO(selfLink.getID(), List.of(rightToLeftPoints)),
+            LinkPresentationDTO.class);
+        
+        // Check output DTO
+        assertNotNull(rightToLeftOutputDTO);
+        
+        // Check that both ends are inside the rectangle, and the loop at the height given
+        // The calls give their loops different heights, so a point left from an earlier call is noticed here.
+        Point2D[] rightToLeftStored = selfLink.getPoints();
+        assertEquals(rightToLeftPoints.length, rightToLeftStored.length);
+        assertTrue(rectangle.contains(rightToLeftStored[0]), "The first point is outside the rectangle: " + rightToLeftStored[0]);
+        assertTrue(rectangle.contains(rightToLeftStored[rightToLeftStored.length - 1]), "The last point is outside the rectangle: " + rightToLeftStored[rightToLeftStored.length - 1]);
+        for (int i = 1; i < rightToLeftStored.length - 1; i++) {
+            assertEquals(rightToLeftPoints[i].y(), rightToLeftStored[i].getY(), 0.5,
+                "The loop is not at the height given. given=" + List.of(rightToLeftPoints) + " stored=" + Arrays.toString(rightToLeftStored));
+        }
+        assertDrawnPointsAre(rightToLeftStored, rightToLeftOutputDTO);
+    }
+    
+    @Test
+    void setAllPoints_ng_pointsOutsideBothRectangles() throws Exception {
+        // Create class diagram
+        IClassDiagram classDiagram = transactionSupport.call(() ->
+            classDiagramEditor.createClassDiagram(projectAccessor.getProject(), "PointOrder"));
+        classDiagramEditor.setDiagram(classDiagram);
+        
+        // Draw classes
+        INodePresentation superNode = transactionSupport.call(() -> classDiagramEditor.createNodePresentation(
+            basicModelEditor.createClass(projectAccessor.getProject(), "Super"), new Point2D.Double(400, 60)));
+        INodePresentation subNode = transactionSupport.call(() -> classDiagramEditor.createNodePresentation(
+            basicModelEditor.createClass(projectAccessor.getProject(), "Sub"), new Point2D.Double(400, 300)));
+        
+        // Draw generalization
+        ILinkPresentation generalization = transactionSupport.call(() -> classDiagramEditor.createLinkPresentation(
+            basicModelEditor.createGeneralization((IClass) subNode.getModel(), (IClass) superNode.getModel(), ""), subNode, superNode));
+        
+        // ----------------------------------------
+        // Call setAllPoints()
+        // ----------------------------------------
         // Neither order can place these inside the end rectangles, so both attempts fail. The message must not name an order, because both of them were tried.
-        Exception thrown = assertThrows(Exception.class, () ->
+        Exception exception = assertThrows(Exception.class, () -> {
             TestSupport.instance().invokeToolMethodReturningDtoAndContents(
                 setAllPoints,
                 tool,
                 new LinkPresentationWithPointsDTO(
-                    fixture.generalization().getID(),
+                    generalization.getID(),
                     List.of(new PointIntDTO(9000, 9000), new PointIntDTO(9500, 9500))),
-                LinkPresentationDTO.class));
+                LinkPresentationDTO.class);
+        });
         
-        String message = rootCauseMessageOf(thrown);
+        // Check exception
+        String message = rootCauseMessageOf(exception);
         assertTrue(message.contains("must be inside the rectangles"), message);
         assertFalse(message.contains("must be ordered from the source end"), message);
     }
     
     @Test
-    void setAllPoints_ok_rejectedAttemptLeavesThePointsUntouched() throws Exception {
-        // The retry of the reversed order rests on this: within one transaction, a rejected setAllPoints must leave the presentation as it was, so that the second attempt starts from the original state.
-        TwoClassFixture fixture = createTwoClassFixture(400, 60, 400, 300);
-        ILinkPresentation generalization = fixture.generalization();
+    void setAllPoints_ng_messageOnSequenceDiagram() throws Exception {
+        // Draw a message, whose points Astah does not let be set
+        SequenceDiagramEditor sequenceDiagramEditor = projectAccessor.getDiagramEditorFactory().getSequenceDiagramEditor();
+        ILinkPresentation message = transactionSupport.call(() -> {
+            sequenceDiagramEditor.setDiagram(sequenceDiagramEditor.createSequenceDiagram(projectAccessor.getProject(), "Sequence Diagram for points"));
+            INodePresentation sender = sequenceDiagramEditor.createLifeline("sender", 0);
+            INodePresentation receiver = sequenceDiagramEditor.createLifeline("receiver", 200);
+            return sequenceDiagramEditor.createMessage("request", sender, receiver, 150);
+        });
+        Point2D[] pointsBefore = copyOf(message.getPoints());
         
+        // Get points
+        Point2D[] points = message.getAllPoints();
+        PointIntDTO startPoint = new PointIntDTO((int)points[0].getX(), (int)points[0].getY() + 20);
+        PointIntDTO endPoint = new PointIntDTO((int)points[points.length - 1].getX(), (int)points[points.length - 1].getY() + 20);
+        
+        // ----------------------------------------
+        // Call setAllPoints()
+        // ----------------------------------------
+        Exception exception = assertThrows(Exception.class, () -> {
+            TestSupport.instance().invokeToolMethodReturningDtoAndContents(
+                setAllPoints,
+                tool,
+                new LinkPresentationWithPointsDTO(message.getID(), List.of(startPoint, endPoint)),
+                LinkPresentationDTO.class);
+        });
+        
+        // Check it was rejected with the reason Astah gave, without advice on where the points go
+        String errorMessage = rootCauseMessageOf(exception);
+        assertTrue(errorMessage.contains(InvalidEditingException.UNSUPPORTED_ELEMENT_ERROR_MESSAGE), errorMessage);
+        assertFalse(errorMessage.contains("must be inside the rectangles"), errorMessage);
+        
+        // Check link presentation was left as it was
+        Point2D[] pointsAfter = message.getPoints();
+        assertEquals(pointsBefore.length, pointsAfter.length);
+        for (int i = 0; i < pointsBefore.length; i++) {
+            assertEquals(pointsBefore[i].getX(), pointsAfter[i].getX(), 0.0001);
+            assertEquals(pointsBefore[i].getY(), pointsAfter[i].getY(), 0.0001);
+        }
+    }
+    
+    @Test
+    void setAllPoints_ng_onePoint() throws Exception {
+        // Create class diagram
+        IClassDiagram classDiagram = transactionSupport.call(() ->
+            classDiagramEditor.createClassDiagram(projectAccessor.getProject(), "PointOrder"));
+        classDiagramEditor.setDiagram(classDiagram);
+        
+        // Draw classes
+        INodePresentation superNode = transactionSupport.call(() -> classDiagramEditor.createNodePresentation(
+            basicModelEditor.createClass(projectAccessor.getProject(), "Super"), new Point2D.Double(400, 60)));
+        INodePresentation subNode = transactionSupport.call(() -> classDiagramEditor.createNodePresentation(
+            basicModelEditor.createClass(projectAccessor.getProject(), "Sub"), new Point2D.Double(400, 300)));
+        
+        // Draw generalization
+        ILinkPresentation generalization = transactionSupport.call(() -> classDiagramEditor.createLinkPresentation(
+            basicModelEditor.createGeneralization((IClass) subNode.getModel(), (IClass) superNode.getModel(), ""), subNode, superNode));
+        Point2D[] pointsBefore = copyOf(generalization.getPoints());
+        
+        // ----------------------------------------
+        // Call setAllPoints()
+        // ----------------------------------------
+        Exception exception = assertThrows(Exception.class, () -> {
+            TestSupport.instance().invokeToolMethodReturningDtoAndContents(
+                setAllPoints,
+                tool,
+                new LinkPresentationWithPointsDTO(
+                    generalization.getID(),
+                    List.of(centreOf(superNode))),
+                LinkPresentationDTO.class);
+        });
+        
+        // Check that the points are rejected before Astah is asked
+        assertInstanceOf(IllegalArgumentException.class, exception.getCause());
+        assertTrue(exception.getCause().getMessage().contains("must be at least two"), exception.getCause().getMessage());
+        
+        // Check link presentation was left as it was
+        Point2D[] pointsAfter = generalization.getPoints();
+        assertEquals(pointsBefore.length, pointsAfter.length);
+        for (int i = 0; i < pointsBefore.length; i++) {
+            assertEquals(pointsBefore[i].getX(), pointsAfter[i].getX(), 0.0001);
+            assertEquals(pointsBefore[i].getY(), pointsAfter[i].getY(), 0.0001);
+        }
+    }
+    
+    @Test
+    void setAllPoints_ok_rejectedAttemptLeavesThePointsUntouched() throws Exception {
+        // Create class diagram
+        IClassDiagram classDiagram = transactionSupport.call(() ->
+            classDiagramEditor.createClassDiagram(projectAccessor.getProject(), "PointOrder"));
+        classDiagramEditor.setDiagram(classDiagram);
+        
+        // Draw classes
+        INodePresentation superNode = transactionSupport.call(() -> classDiagramEditor.createNodePresentation(
+            basicModelEditor.createClass(projectAccessor.getProject(), "Super"), new Point2D.Double(400, 60)));
+        INodePresentation subNode = transactionSupport.call(() -> classDiagramEditor.createNodePresentation(
+            basicModelEditor.createClass(projectAccessor.getProject(), "Sub"), new Point2D.Double(400, 300)));
+        
+        // Draw generalization
+        ILinkPresentation generalization = transactionSupport.call(() -> classDiagramEditor.createLinkPresentation(
+            basicModelEditor.createGeneralization((IClass) subNode.getModel(), (IClass) superNode.getModel(), ""), subNode, superNode));
+        
+        // The retry of the reversed order rests on this: within one transaction, a rejected setAllPoints must leave the presentation as it was, so that the second attempt starts from the original state.
         transactionSupport.run(() -> {
             Point2D[] before = copyOf(generalization.getPoints());
             

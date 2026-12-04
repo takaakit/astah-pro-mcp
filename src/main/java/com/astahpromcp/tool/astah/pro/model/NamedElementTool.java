@@ -47,7 +47,7 @@ public class NamedElementTool extends AstahToolProvider {
             
             ToolSupport.toolDefinitionReturningDto(
                 "get_all_named_element_types",
-                "Return the list of all named element type names. Note that \"Unknown\" is excluded from the type names.",
+                "Return the list of all named element type names. Note that \"Unknown\" is excluded from the type names. The list also contains supertypes such as NamedElement, Vertex, ActivityNode and Pin; each element is reported with the most specific type that applies to it.",
                 this::getAllTypes,
                 NoInputDTO.class,
                 NamedElementTypeListDTO.class),
@@ -96,8 +96,9 @@ public class NamedElementTool extends AstahToolProvider {
     }
     
     private NamedElementTypeListDTO getAllTypes(NoInputDTO param) throws Exception {
+        // Element, Entity, MultiplicityRange and TaggedValue are not named elements, so no named element is ever reported with one of them, and Unknown has no type at all
         List<String> typeNames = Arrays.stream(AstahElementType.values())
-                .filter(type -> type != AstahElementType.UNKNOWN)
+                .filter(type -> type.typeClass != null && INamedElement.class.isAssignableFrom(type.typeClass))
                 .map(type -> type.typeName)
                 .toList();
         

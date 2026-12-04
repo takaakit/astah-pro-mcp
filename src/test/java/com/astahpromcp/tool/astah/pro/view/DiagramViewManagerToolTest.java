@@ -27,9 +27,7 @@ import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 
 import java.awt.geom.Point2D;
-import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
-import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
@@ -400,20 +398,22 @@ public class DiagramViewManagerToolTest {
         // ----------------------------------------
         // Call selectPresentations()
         // ----------------------------------------
-        InvocationTargetException thrown = assertThrows(InvocationTargetException.class, () -> TestSupport.instance().invokeToolMethodReturningDto(
-            selectPresentations,
-            tool,
-            new IdListDTO(List.of(new IdDTO(foo.getID()))),
-            PresentationListDTO.class));
+        Exception exception = assertThrows(Exception.class, () -> {
+            TestSupport.instance().invokeToolMethodReturningDto(
+                selectPresentations,
+                tool,
+                new IdListDTO(List.of(new IdDTO(foo.getID()))),
+                PresentationListDTO.class);
+        });
         
         // Check it was rejected because no diagram is open
-        assertInstanceOf(IllegalStateException.class, thrown.getCause());
+        assertInstanceOf(IllegalStateException.class, exception.getCause());
     }
     
     // select() silently skips a presentation that is not on the current diagram, so the whole list must be rejected before anything is selected
     @Test
     void selectPresentations_ng_listMixedWithPresentationOnAnotherDiagram() throws Exception {
-        // Draw a class on another diagram
+        // Draw class
         INodePresentation elsewhere = transactionSupport.call(() -> {
             IClass clazz = projectAccessor.getModelEditorFactory().getBasicModelEditor().createClass(projectAccessor.getProject(), "Elsewhere");
             ClassDiagramEditor classDiagramEditor = projectAccessor.getDiagramEditorFactory().getClassDiagramEditor();
@@ -443,15 +443,17 @@ public class DiagramViewManagerToolTest {
         // ----------------------------------------
         // Call selectPresentations()
         // ----------------------------------------
-        InvocationTargetException thrown = assertThrows(InvocationTargetException.class, () -> TestSupport.instance().invokeToolMethodReturningDto(
-            selectPresentations,
-            tool,
-            new IdListDTO(List.of(new IdDTO(bar.getID()), new IdDTO(elsewhere.getID()))),
-            PresentationListDTO.class));
+        Exception exception = assertThrows(Exception.class, () -> {
+            TestSupport.instance().invokeToolMethodReturningDto(
+                selectPresentations,
+                tool,
+                new IdListDTO(List.of(new IdDTO(bar.getID()), new IdDTO(elsewhere.getID()))),
+                PresentationListDTO.class);
+        });
         
         // Check it was rejected as an invalid input that names the diagram the presentation is on
-        IllegalArgumentException cause = assertInstanceOf(IllegalArgumentException.class, thrown.getCause());
-        assertTrue(cause.getMessage().contains("'Another Class Diagram'"), cause.getMessage());
+        assertInstanceOf(IllegalArgumentException.class, exception.getCause());
+        assertTrue(exception.getCause().getMessage().contains("'Another Class Diagram'"), exception.getCause().getMessage());
         
         // Check the selection was left unchanged
         assertEquals(List.of(foo), Arrays.asList(diagramViewManager.getSelectedPresentations()));
@@ -476,15 +478,17 @@ public class DiagramViewManagerToolTest {
         // ----------------------------------------
         // Call selectPresentations()
         // ----------------------------------------
-        InvocationTargetException thrown = assertThrows(InvocationTargetException.class, () -> TestSupport.instance().invokeToolMethodReturningDto(
-            selectPresentations,
-            tool,
-            new IdListDTO(List.of()),
-            PresentationListDTO.class));
+        Exception exception = assertThrows(Exception.class, () -> {
+            TestSupport.instance().invokeToolMethodReturningDto(
+                selectPresentations,
+                tool,
+                new IdListDTO(List.of()),
+                PresentationListDTO.class);
+        });
         
         // Check it was rejected with a pointer to the tool that clears the selection
-        IllegalArgumentException cause = assertInstanceOf(IllegalArgumentException.class, thrown.getCause());
-        assertTrue(cause.getMessage().contains("'unselect_all_prsts'"), cause.getMessage());
+        assertInstanceOf(IllegalArgumentException.class, exception.getCause());
+        assertTrue(exception.getCause().getMessage().contains("'unselect_all_prsts'"), exception.getCause().getMessage());
         
         // Check the selection was left unchanged
         assertEquals(List.of(foo), Arrays.asList(diagramViewManager.getSelectedPresentations()));
@@ -492,7 +496,7 @@ public class DiagramViewManagerToolTest {
     
     @Test
     void selectAllPresentations_ok() throws Exception {
-        // Draw two classes on a diagram of their own
+        // Draw classes
         INodePresentation[] drawn = transactionSupport.call(() -> {
             ClassDiagramEditor classDiagramEditor = projectAccessor.getDiagramEditorFactory().getClassDiagramEditor();
             classDiagramEditor.setDiagram(classDiagramEditor.createClassDiagram(projectAccessor.getProject(), "Select All Target"));
@@ -704,16 +708,18 @@ public class DiagramViewManagerToolTest {
             // ----------------------------------------
             // Call zoom()
             // ----------------------------------------
-            InvocationTargetException thrown = assertThrows(InvocationTargetException.class, () -> TestSupport.instance().invokeToolMethodReturningDto(
-                zoom,
-                tool,
-                new ZoomFactorDTO(zoomFactor),
-                DiagramWithZoomFactorDTO.class), "zoom() accepted " + zoomFactor);
+            Exception exception = assertThrows(Exception.class, () -> {
+                TestSupport.instance().invokeToolMethodReturningDto(
+                    zoom,
+                    tool,
+                    new ZoomFactorDTO(zoomFactor),
+                    DiagramWithZoomFactorDTO.class);
+            }, "zoom() accepted " + zoomFactor);
             
             // Check exception
-            IllegalArgumentException cause = assertInstanceOf(IllegalArgumentException.class, thrown.getCause());
-            assertTrue(cause.getMessage().contains("0.05"), cause.getMessage());
-            assertTrue(cause.getMessage().contains("4.0"), cause.getMessage());
+            assertInstanceOf(IllegalArgumentException.class, exception.getCause());
+            assertTrue(exception.getCause().getMessage().contains("0.05"), exception.getCause().getMessage());
+            assertTrue(exception.getCause().getMessage().contains("4.0"), exception.getCause().getMessage());
         }
         
         // Check that the zoom factor is left as it was
@@ -839,15 +845,17 @@ public class DiagramViewManagerToolTest {
             // ----------------------------------------
             // Call highlightPresentation()
             // ----------------------------------------
-            InvocationTargetException thrown = assertThrows(InvocationTargetException.class, () -> TestSupport.instance().invokeToolMethodReturningDto(
-                highlightPresentation,
-                tool,
-                inputDTO,
-                PresentationDTO.class), "highlightPresentation() accepted " + color);
+            Exception exception = assertThrows(Exception.class, () -> {
+                TestSupport.instance().invokeToolMethodReturningDto(
+                    highlightPresentation,
+                    tool,
+                    inputDTO,
+                    PresentationDTO.class);
+            }, "highlightPresentation() accepted " + color);
             
             // Check exception
-            IllegalArgumentException cause = assertInstanceOf(IllegalArgumentException.class, thrown.getCause());
-            assertTrue(cause.getMessage().contains("#RRGGBB"), cause.getMessage());
+            assertInstanceOf(IllegalArgumentException.class, exception.getCause());
+            assertTrue(exception.getCause().getMessage().contains("#RRGGBB"), exception.getCause().getMessage());
         }
         
         // Check that the presentation is not highlighted
@@ -924,7 +932,7 @@ public class DiagramViewManagerToolTest {
         // Check presentation is highlighted before unhighlight
         assertNotNull(diagramViewManager.getViewProperty(nodePresentation, IDiagramViewManager.BACKGROUND_COLOR));
         
-        // Create input DTO for unhighlight
+        // Create input DTO
         IdDTO inputDTO = new IdDTO(nodePresentation.getID());
         
         // ----------------------------------------
@@ -1027,16 +1035,6 @@ public class DiagramViewManagerToolTest {
     
     @Test
     void bringPresentationsToFront_ok() throws Exception {
-        assertArrangeDepthSwapsOrder(bringPresentationsToFront);
-    }
-    
-    @Test
-    void sendPresentationsToBack_ok() throws Exception {
-        assertArrangeDepthSwapsOrder(sendPresentationsToBack);
-    }
-    
-    // Moving Foo and then Bar to the same end must reverse their relative depth, whichever way getDepth() counts
-    private void assertArrangeDepthSwapsOrder(Method arrangeDepth) throws Exception {
         // Get diagram
         IDiagram diagram = (IDiagram) TestSupport.instance().getNamedElementByClassAndName(
             IDiagram.class,
@@ -1054,17 +1052,17 @@ public class DiagramViewManagerToolTest {
             "Bar");
         
         // ----------------------------------------
-        // Call the arrange depth tool for Foo, then for Bar
+        // Call bringPresentationsToFront() for Foo, then for Bar
         // ----------------------------------------
         PresentationListDTO fooOutputDTO = TestSupport.instance().invokeToolMethodReturningDto(
-            arrangeDepth,
+            bringPresentationsToFront,
             tool,
             new IdListDTO(List.of(new IdDTO(foo.getID()))),
             PresentationListDTO.class);
         int orderAfterFoo = Integer.signum(Integer.compare(foo.getDepth(), bar.getDepth()));
         
         PresentationListDTO barOutputDTO = TestSupport.instance().invokeToolMethodReturningDto(
-            arrangeDepth,
+            bringPresentationsToFront,
             tool,
             new IdListDTO(List.of(new IdDTO(bar.getID()))),
             PresentationListDTO.class);
@@ -1075,29 +1073,98 @@ public class DiagramViewManagerToolTest {
         assertEquals(bar.getID(), barOutputDTO.value().get(0).id());
         
         // Check the relative depth was reversed
+        // Moving Foo and then Bar to the same end must reverse their relative depth, whichever way getDepth() counts
         assertNotEquals(0, orderAfterFoo);
         assertEquals(-orderAfterFoo, orderAfterBar);
     }
     
     @Test
+    void sendPresentationsToBack_ok() throws Exception {
+        // Get diagram
+        IDiagram diagram = (IDiagram) TestSupport.instance().getNamedElementByClassAndName(
+            IDiagram.class,
+            "Class Diagram0");
+        
+        // Open diagram
+        diagramViewManager.open(diagram);
+        
+        // Get presentations
+        INodePresentation foo = (INodePresentation) TestSupport.instance().getPresentationByTypeAndLabel(
+            "Class",
+            "Foo");
+        INodePresentation bar = (INodePresentation) TestSupport.instance().getPresentationByTypeAndLabel(
+            "Class",
+            "Bar");
+        
+        // ----------------------------------------
+        // Call sendPresentationsToBack() for Foo, then for Bar
+        // ----------------------------------------
+        PresentationListDTO fooOutputDTO = TestSupport.instance().invokeToolMethodReturningDto(
+            sendPresentationsToBack,
+            tool,
+            new IdListDTO(List.of(new IdDTO(foo.getID()))),
+            PresentationListDTO.class);
+        int orderAfterFoo = Integer.signum(Integer.compare(foo.getDepth(), bar.getDepth()));
+        
+        PresentationListDTO barOutputDTO = TestSupport.instance().invokeToolMethodReturningDto(
+            sendPresentationsToBack,
+            tool,
+            new IdListDTO(List.of(new IdDTO(bar.getID()))),
+            PresentationListDTO.class);
+        int orderAfterBar = Integer.signum(Integer.compare(foo.getDepth(), bar.getDepth()));
+        
+        // Check output DTOs
+        assertEquals(foo.getID(), fooOutputDTO.value().get(0).id());
+        assertEquals(bar.getID(), barOutputDTO.value().get(0).id());
+        
+        // Check the relative depth was reversed
+        // Moving Foo and then Bar to the same end must reverse their relative depth, whichever way getDepth() counts
+        assertNotEquals(0, orderAfterFoo);
+        assertEquals(-orderAfterFoo, orderAfterBar);
+    }
+    
+    @Test
+    void bringPresentationsToFront_ok_restoresSelection() throws Exception {
+        // Get diagram
+        IDiagram diagram = (IDiagram) TestSupport.instance().getNamedElementByClassAndName(
+            IDiagram.class,
+            "Class Diagram0");
+        
+        // Open diagram
+        diagramViewManager.open(diagram);
+        
+        // Get presentations
+        IPresentation foo = TestSupport.instance().getPresentationByTypeAndLabel(
+            "Class",
+            "Foo");
+        IPresentation bar = TestSupport.instance().getPresentationByTypeAndLabel(
+            "Class",
+            "Bar");
+        
+        // Select Bar
+        diagramViewManager.select(bar);
+        
+        // ----------------------------------------
+        // Call bringPresentationsToFront() for Foo
+        // ----------------------------------------
+        PresentationListDTO outputDTO = TestSupport.instance().invokeToolMethodReturningDto(
+            bringPresentationsToFront,
+            tool,
+            new IdListDTO(List.of(new IdDTO(foo.getID()))),
+            PresentationListDTO.class);
+        
+        // Check output DTO
+        assertNotNull(outputDTO);
+        assertEquals(1, outputDTO.value().size());
+        assertEquals(foo.getID(), outputDTO.value().get(0).id());
+        
+        // Check Bar is still selected
+        assertEquals(List.of(bar), Arrays.asList(diagramViewManager.getSelectedPresentations()));
+    }
+    
+    @Test
     void bringPresentationsToFront_ng_presentationOnAnotherDiagram() throws Exception {
-        assertArrangeDepthRejectsPresentationOnAnotherDiagram(bringPresentationsToFront, false);
-    }
-    
-    @Test
-    void bringPresentationsToFront_ng_listMixedWithPresentationOnAnotherDiagram() throws Exception {
-        assertArrangeDepthRejectsPresentationOnAnotherDiagram(bringPresentationsToFront, true);
-    }
-    
-    @Test
-    void sendPresentationsToBack_ng_listMixedWithPresentationOnAnotherDiagram() throws Exception {
-        assertArrangeDepthRejectsPresentationOnAnotherDiagram(sendPresentationsToBack, true);
-    }
-    
-    // A presentation that is not on the current diagram cannot be selected, and the arrange depth menu items stay enabled
-    // without a selection, so it must be rejected as an invalid input before any depth changes
-    private void assertArrangeDepthRejectsPresentationOnAnotherDiagram(Method arrangeDepth, boolean mixWithCurrentDiagram) throws Exception {
-        // Draw a class on another diagram
+        // Draw class
         INodePresentation elsewhere = transactionSupport.call(() -> {
             IClass clazz = projectAccessor.getModelEditorFactory().getBasicModelEditor().createClass(projectAccessor.getProject(), "Elsewhere");
             ClassDiagramEditor classDiagramEditor = projectAccessor.getDiagramEditorFactory().getClassDiagramEditor();
@@ -1124,25 +1191,126 @@ public class DiagramViewManagerToolTest {
         int barDepth = bar.getDepth();
         int elsewhereDepth = elsewhere.getDepth();
         
-        List<IdDTO> ids = new ArrayList<>();
-        if (mixWithCurrentDiagram) {
-            ids.add(new IdDTO(foo.getID()));
-            ids.add(new IdDTO(bar.getID()));
-        }
-        ids.add(new IdDTO(elsewhere.getID()));
-        
         // ----------------------------------------
-        // Call the arrange depth tool
+        // Call bringPresentationsToFront()
         // ----------------------------------------
-        InvocationTargetException thrown = assertThrows(InvocationTargetException.class, () -> TestSupport.instance().invokeToolMethodReturningDto(
-            arrangeDepth,
-            tool,
-            new IdListDTO(ids),
-            PresentationListDTO.class));
+        // A presentation that is not on the current diagram cannot be selected, and the arrange depth menu items stay enabled
+        // without a selection, so it must be rejected as an invalid input before any depth changes
+        Exception exception = assertThrows(Exception.class, () -> {
+            TestSupport.instance().invokeToolMethodReturningDto(
+                bringPresentationsToFront,
+                tool,
+                new IdListDTO(List.of(new IdDTO(elsewhere.getID()))),
+                PresentationListDTO.class);
+        });
         
         // Check it was rejected as an invalid input that names the diagram the presentation is on
-        IllegalArgumentException cause = assertInstanceOf(IllegalArgumentException.class, thrown.getCause());
-        assertTrue(cause.getMessage().contains("'Another Class Diagram'"), cause.getMessage());
+        assertInstanceOf(IllegalArgumentException.class, exception.getCause());
+        assertTrue(exception.getCause().getMessage().contains("'Another Class Diagram'"), exception.getCause().getMessage());
+        
+        // Check no depth changed
+        assertEquals(fooDepth, foo.getDepth());
+        assertEquals(barDepth, bar.getDepth());
+        assertEquals(elsewhereDepth, elsewhere.getDepth());
+    }
+    
+    @Test
+    void bringPresentationsToFront_ng_listMixedWithPresentationOnAnotherDiagram() throws Exception {
+        // Draw class
+        INodePresentation elsewhere = transactionSupport.call(() -> {
+            IClass clazz = projectAccessor.getModelEditorFactory().getBasicModelEditor().createClass(projectAccessor.getProject(), "Elsewhere");
+            ClassDiagramEditor classDiagramEditor = projectAccessor.getDiagramEditorFactory().getClassDiagramEditor();
+            classDiagramEditor.setDiagram(classDiagramEditor.createClassDiagram(projectAccessor.getProject(), "Another Class Diagram"));
+            return classDiagramEditor.createNodePresentation(clazz, new Point2D.Double(0, 0));
+        });
+        
+        // Get diagram
+        IDiagram diagram = (IDiagram) TestSupport.instance().getNamedElementByClassAndName(
+            IDiagram.class,
+            "Class Diagram0");
+        
+        // Open diagram
+        diagramViewManager.open(diagram);
+        
+        // Get presentations
+        INodePresentation foo = (INodePresentation) TestSupport.instance().getPresentationByTypeAndLabel(
+            "Class",
+            "Foo");
+        INodePresentation bar = (INodePresentation) TestSupport.instance().getPresentationByTypeAndLabel(
+            "Class",
+            "Bar");
+        int fooDepth = foo.getDepth();
+        int barDepth = bar.getDepth();
+        int elsewhereDepth = elsewhere.getDepth();
+        
+        // ----------------------------------------
+        // Call bringPresentationsToFront()
+        // ----------------------------------------
+        // A presentation that is not on the current diagram cannot be selected, and the arrange depth menu items stay enabled
+        // without a selection, so it must be rejected as an invalid input before any depth changes
+        Exception exception = assertThrows(Exception.class, () -> {
+            TestSupport.instance().invokeToolMethodReturningDto(
+                bringPresentationsToFront,
+                tool,
+                new IdListDTO(List.of(new IdDTO(foo.getID()), new IdDTO(bar.getID()), new IdDTO(elsewhere.getID()))),
+                PresentationListDTO.class);
+        });
+        
+        // Check it was rejected as an invalid input that names the diagram the presentation is on
+        assertInstanceOf(IllegalArgumentException.class, exception.getCause());
+        assertTrue(exception.getCause().getMessage().contains("'Another Class Diagram'"), exception.getCause().getMessage());
+        
+        // Check no depth changed
+        assertEquals(fooDepth, foo.getDepth());
+        assertEquals(barDepth, bar.getDepth());
+        assertEquals(elsewhereDepth, elsewhere.getDepth());
+    }
+    
+    @Test
+    void sendPresentationsToBack_ng_listMixedWithPresentationOnAnotherDiagram() throws Exception {
+        // Draw class
+        INodePresentation elsewhere = transactionSupport.call(() -> {
+            IClass clazz = projectAccessor.getModelEditorFactory().getBasicModelEditor().createClass(projectAccessor.getProject(), "Elsewhere");
+            ClassDiagramEditor classDiagramEditor = projectAccessor.getDiagramEditorFactory().getClassDiagramEditor();
+            classDiagramEditor.setDiagram(classDiagramEditor.createClassDiagram(projectAccessor.getProject(), "Another Class Diagram"));
+            return classDiagramEditor.createNodePresentation(clazz, new Point2D.Double(0, 0));
+        });
+        
+        // Get diagram
+        IDiagram diagram = (IDiagram) TestSupport.instance().getNamedElementByClassAndName(
+            IDiagram.class,
+            "Class Diagram0");
+        
+        // Open diagram
+        diagramViewManager.open(diagram);
+        
+        // Get presentations
+        INodePresentation foo = (INodePresentation) TestSupport.instance().getPresentationByTypeAndLabel(
+            "Class",
+            "Foo");
+        INodePresentation bar = (INodePresentation) TestSupport.instance().getPresentationByTypeAndLabel(
+            "Class",
+            "Bar");
+        int fooDepth = foo.getDepth();
+        int barDepth = bar.getDepth();
+        int elsewhereDepth = elsewhere.getDepth();
+        
+        // ----------------------------------------
+        // Call sendPresentationsToBack()
+        // ----------------------------------------
+        // A presentation that is not on the current diagram cannot be selected, and the arrange depth menu items stay enabled
+        // without a selection, so it must be rejected as an invalid input before any depth changes
+        Exception exception = assertThrows(Exception.class, () -> {
+            TestSupport.instance().invokeToolMethodReturningDto(
+                sendPresentationsToBack,
+                tool,
+                new IdListDTO(List.of(new IdDTO(foo.getID()), new IdDTO(bar.getID()), new IdDTO(elsewhere.getID()))),
+                PresentationListDTO.class);
+        });
+        
+        // Check it was rejected as an invalid input that names the diagram the presentation is on
+        assertInstanceOf(IllegalArgumentException.class, exception.getCause());
+        assertTrue(exception.getCause().getMessage().contains("'Another Class Diagram'"), exception.getCause().getMessage());
         
         // Check no depth changed
         assertEquals(fooDepth, foo.getDepth());

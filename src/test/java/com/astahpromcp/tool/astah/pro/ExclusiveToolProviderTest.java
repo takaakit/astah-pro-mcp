@@ -4,6 +4,10 @@ import com.astahpromcp.tool.JsonSupport;
 import com.astahpromcp.tool.ResponseSupport;
 import com.astahpromcp.tool.ToolDefinition;
 import com.astahpromcp.tool.ToolProvider;
+import com.astahpromcp.tool.ToolSupport;
+import com.astahpromcp.tool.common.inputdto.NoInputDTO;
+import com.change_vision.jude.api.inf.editor.ITransactionManager;
+import com.change_vision.jude.api.inf.model.IClass;
 import io.modelcontextprotocol.server.McpSyncServerExchange;
 import io.modelcontextprotocol.spec.McpSchema;
 import org.junit.jupiter.api.AfterEach;
@@ -11,6 +15,7 @@ import org.junit.jupiter.api.Test;
 
 import javax.swing.SwingUtilities;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -21,6 +26,8 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BiFunction;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 public class ExclusiveToolProviderTest {
     
@@ -338,5 +345,167 @@ public class ExclusiveToolProviderTest {
         // Without the early return the drain would wait for its own no-op until EDT_FLUSH_TIMEOUT_SECONDS (20 s)
         assertTrue(elapsedMillis < 5_000, "The call on the EDT should return at once: " + elapsedMillis + " ms");
         assertFalse(AstahApiLock.LOCK.isLocked(), "Lock should be released after the call");
+    }
+    
+    private static final String NOTICE_START = "This call may have changed the model";
+    
+    // A transaction manager that commits and aborts whatever it is asked to
+    private static final class CommittingTransactionManager implements ITransactionManager {
+        private boolean inTransaction;
+        
+        @Override
+        public void beginTransaction() {
+            inTransaction = true;
+        }
+        
+        @Override
+        public void endTransaction() {
+            inTransaction = false;
+        }
+        
+        @Override
+        public void abortTransaction() {
+            inTransaction = false;
+        }
+        
+        @Override
+        public boolean isInTransaction() {
+            return inTransaction;
+        }
+    }
+    
+    private static IClass classWithId(String id) {
+        IClass created = mock(IClass.class);
+        when(created.getId()).thenReturn(id);
+        return created;
+    }
+    
+    private static void commitAnEdit(Object result) {
+        try {
+            new TransactionSupport(new CommittingTransactionManager()).call(() -> result);
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
+    }
+    
+    @Test
+    void createToolDefinitions_ng_saysTheModelMayHaveChangedWhenACallFailsAfterACommit() {
+        ToolDefinition wrapped = wrap(definitionWith((exchange, request) -> {
+            commitAnEdit(classWithId("class-id"));
+            return ResponseSupport.error("Exception @tool=dummy_tool: reading the result failed");
+        }), 30);
+        
+        McpSchema.CallToolResult result = wrapped.toolHandler().apply(null, null);
+        
+        assertTrue(result.isError());
+        assertEquals(1, result.content().size(), "The error stays one text");
+        String text = firstContentText(result);
+        assertTrue(text.startsWith(NOTICE_START), text);
+        assertTrue(text.contains("with ID class-id."), text);
+        assertTrue(text.endsWith("\nException @tool=dummy_tool: reading the result failed"), text);
+    }
+    
+    @Test
+    void createToolDefinitions_ng_leavesTheErrorOfACallThatChangedNothingAsItIs() {
+        McpSchema.CallToolResult error = ResponseSupport.error("Exception @tool=dummy_tool: invalid input");
+        ToolDefinition wrapped = wrap(definitionWith((exchange, request) -> {
+            try {
+                new TransactionSupport(new CommittingTransactionManager()).run(() -> {
+                    throw new IllegalArgumentException("refused edit");
+                });
+            } catch (Exception rolledBack) {
+                // Rolled back, so nothing changed
+            }
+            return error;
+        }), 30);
+        
+        assertSame(error, wrapped.toolHandler().apply(null, null));
+    }
+    
+    @Test
+    void createToolDefinitions_ok_leavesASuccessAfterACommitAsItIs() {
+        McpSchema.CallToolResult success = ResponseSupport.success(List.of(McpSchema.TextContent.builder("ok").build()));
+        ToolDefinition wrapped = wrap(definitionWith((exchange, request) -> {
+            commitAnEdit(null);
+            return success;
+        }), 30);
+        
+        assertSame(success, wrapped.toolHandler().apply(null, null));
+    }
+    
+    // Jetty runs one call after another on the same thread, so what one call committed must not reach the error of the next.
+    @Test
+    void createToolDefinitions_ng_doesNotCarryACommitOverToTheNextCallOnTheSameThread() {
+        ToolDefinition committing = wrap(definitionWith((exchange, request) -> {
+            commitAnEdit(classWithId("class-id"));
+            return ResponseSupport.success(List.of(McpSchema.TextContent.builder("ok").build()));
+        }), 30);
+        McpSchema.CallToolResult error = ResponseSupport.error("Exception @tool=dummy_tool: invalid input");
+        ToolDefinition failing = wrap(definitionWith((exchange, request) -> error), 30);
+        
+        committing.toolHandler().apply(null, null);
+        
+        assertSame(error, failing.toolHandler().apply(null, null));
+    }
+    
+    @Test
+    void createToolDefinitions_ng_saysTheModelMayHaveChangedWhenTheHandlerThrowsAfterACommit() {
+        ToolDefinition wrapped = wrap(definitionWith((exchange, request) -> {
+            commitAnEdit(null);
+            throw new IllegalStateException("handler failure");
+        }), 30);
+        
+        McpSchema.CallToolResult result = wrapped.toolHandler().apply(null, null);
+        
+        String text = firstContentText(result);
+        assertTrue(text.startsWith(NOTICE_START), text);
+        assertTrue(text.contains("Unexpected failure @tool=dummy_tool"), text);
+    }
+    
+    // The runner thread of an mcp tool script is not the thread of the call, and what it does is the run's to report.
+    @Test
+    void createToolDefinitions_ng_ignoresWhatAnotherThreadCommits() {
+        McpSchema.CallToolResult error = ResponseSupport.error("Exception @tool=dummy_tool: failure");
+        ToolDefinition wrapped = wrap(definitionWith((exchange, request) -> {
+            Thread runner = new Thread(() -> commitAnEdit(classWithId("class-id")));
+            runner.start();
+            try {
+                runner.join();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            return error;
+        }), 30);
+        
+        assertSame(error, wrapped.toolHandler().apply(null, null));
+    }
+    
+    // Serializing the result happens after the tool function has returned, so after the commit as well.
+    @Test
+    void createToolDefinitions_ng_saysTheModelMayHaveChangedWhenTheResultCannotBeSerializedAfterACommit() {
+        ToolDefinition definition = ToolSupport.toolDefinitionReturningDto(
+                "dummy_tool",
+                "Dummy tool for testing",
+                (NoInputDTO input) -> {
+                    commitAnEdit(null);
+                    return new UnserializableDTO("value");
+                },
+                NoInputDTO.class,
+                UnserializableDTO.class);
+        ToolDefinition wrapped = wrap(definition, 30);
+        
+        McpSchema.CallToolResult result = wrapped.toolHandler().apply(null, new McpSchema.CallToolRequest("dummy_tool", Map.of(), null));
+        
+        assertTrue(result.isError());
+        String text = firstContentText(result);
+        assertTrue(text.startsWith(NOTICE_START), text);
+        assertTrue(text.contains("Failed to serialize DTO"), text);
+    }
+    
+    public record UnserializableDTO(String value) {
+        @Override
+        public String value() {
+            throw new IllegalStateException("cannot be serialized");
+        }
     }
 }

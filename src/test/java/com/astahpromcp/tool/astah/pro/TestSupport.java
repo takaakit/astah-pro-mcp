@@ -1,5 +1,6 @@
 package com.astahpromcp.tool.astah.pro;
 
+import com.astahpromcp.tool.astah.pro.model.outputdto.NamedElementDTO;
 import com.change_vision.jude.api.inf.AstahAPI;
 import com.change_vision.jude.api.inf.model.IDiagram;
 import com.change_vision.jude.api.inf.model.INamedElement;
@@ -12,8 +13,12 @@ import org.apache.commons.lang3.tuple.Pair;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.fail;
 
 public class TestSupport {
@@ -141,6 +146,33 @@ public class TestSupport {
         }).length;
     }
     
+    public <T extends INamedElement> T assertCreatedUnder(String id, Class<T> type, String name, INamedElement owner) {
+        INamedElement element = getNamedElementById(id);
+        assertNotNull(element, () -> "No element was found with the ID " + id);
+        assertInstanceOf(type, element);
+        assertEquals(name, element.getName());
+        assertNotNull(element.getOwner(), () -> name + " has no owner");
+        assertEquals(owner.getId(), element.getOwner().getId(), () -> name + " is not directly under " + owner.getName());
+        return type.cast(element);
+    }
+
+    public <T extends IPresentation> T assertPresentationCreatedOn(String id, Class<T> type, IDiagram diagram, String presentationType) throws Exception {
+        List<IPresentation> presentations = Arrays.stream(diagram.getPresentations())
+            .filter(presentation -> presentation.getID().equals(id))
+            .toList();
+        assertEquals(1, presentations.size(), () -> "The presentation " + id + " is not on the diagram " + diagram.getName());
+        IPresentation presentation = presentations.get(0);
+        assertInstanceOf(type, presentation);
+        assertEquals(presentationType, presentation.getType());
+        return type.cast(presentation);
+    }
+
+    public static void assertDescribes(INamedElement element, NamedElementDTO dto) {
+        assertNotNull(dto);
+        assertEquals(element.getId(), dto.element().id());
+        assertEquals(element.getName(), dto.name());
+    }
+
     public static int countPresentationsById(IDiagram diagram, String id) throws Exception {
         int count = 0;
         for (IPresentation presentation : diagram.getPresentations()) {

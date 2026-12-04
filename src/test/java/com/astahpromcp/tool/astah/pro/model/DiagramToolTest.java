@@ -29,7 +29,6 @@ import org.junit.jupiter.api.io.TempDir;
 
 import java.awt.geom.Point2D;
 import java.awt.geom.Rectangle2D;
-import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -247,11 +246,13 @@ public class DiagramToolTest {
         // ----------------------------------------
         // Call getPresentationGeometriesOnDiagram()
         // ----------------------------------------
-        assertThrows(Exception.class, () -> TestSupport.instance().invokeToolMethodReturningDto(
-            getPresentationGeometriesOnDiagram,
-            tool,
-            inputDTO,
-            PresentationGeometriesDTO.class));
+        assertThrows(Exception.class, () -> {
+            TestSupport.instance().invokeToolMethodReturningDto(
+                getPresentationGeometriesOnDiagram,
+                tool,
+                inputDTO,
+                PresentationGeometriesDTO.class);
+        });
     }
     
     @Disabled("This test is disabled because it requires a real Astah API connection and cannot be run in a test environment.")
@@ -297,19 +298,21 @@ public class DiagramToolTest {
         // Call exportPngImage()
         // ----------------------------------------
         projectAccessor.getTransactionManager().beginTransaction();
-        InvocationTargetException thrown;
+        Exception exception;
         try {
-            thrown = assertThrows(InvocationTargetException.class, () -> TestSupport.instance().invokeToolMethodReturningDto(
-                exportPngImage,
-                tool,
-                inputDTO,
-                ImageFileDTO.class));
+            exception = assertThrows(Exception.class, () -> {
+                TestSupport.instance().invokeToolMethodReturningDto(
+                    exportPngImage,
+                    tool,
+                    inputDTO,
+                    ImageFileDTO.class);
+            });
         } finally {
             projectAccessor.getTransactionManager().abortTransaction();
         }
         
         // Refused before Astah was asked: outside the plugin, exportImage would have failed with a message of its own.
-        String message = thrown.getCause().getMessage();
+        String message = exception.getCause().getMessage();
         assertTrue(message.contains("transaction is open"), message);
         try (Stream<Path> files = Files.list(imageOutputDir)) {
             assertEquals(0, files.count());
@@ -329,14 +332,16 @@ public class DiagramToolTest {
         // ----------------------------------------
         // Call exportPngImage()
         // ----------------------------------------
-        InvocationTargetException thrown = assertThrows(InvocationTargetException.class, () -> TestSupport.instance().invokeToolMethodReturningDto(
-            exportPngImage,
-            tool,
-            inputDTO,
-            ImageFileDTO.class));
+        Exception exception = assertThrows(Exception.class, () -> {
+            TestSupport.instance().invokeToolMethodReturningDto(
+                exportPngImage,
+                tool,
+                inputDTO,
+                ImageFileDTO.class);
+        });
         
         // Not refused: the call went on to exportImage, which outside the plugin cannot draw anything and says so.
-        String message = thrown.getCause().getMessage();
+        String message = exception.getCause().getMessage();
         assertTrue(message.startsWith("Astah API exportImage method failed"), message);
     }
     

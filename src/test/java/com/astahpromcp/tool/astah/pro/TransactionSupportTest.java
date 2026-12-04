@@ -1,11 +1,17 @@
 package com.astahpromcp.tool.astah.pro;
 
+import com.astahpromcp.tool.ResponseSupport;
 import com.change_vision.jude.api.inf.editor.ITransactionManager;
+import com.change_vision.jude.api.inf.model.IClass;
+import com.change_vision.jude.api.inf.presentation.INodePresentation;
+import io.modelcontextprotocol.spec.McpSchema;
 import org.junit.jupiter.api.Test;
 
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 public class TransactionSupportTest {
     
@@ -17,6 +23,8 @@ public class TransactionSupportTest {
         private int endCount;
         private int abortCount;
         private boolean failOnAbort;
+        private boolean failOnEnd;
+        private boolean closeOnFailedEnd;
         
         @Override
         public void beginTransaction() {
@@ -26,6 +34,12 @@ public class TransactionSupportTest {
         
         @Override
         public void endTransaction() {
+            if (failOnEnd) {
+                if (closeOnFailedEnd) {
+                    inTransaction = false;
+                }
+                throw new IllegalStateException("commit failure");
+            }
             inTransaction = false;
             endCount++;
         }
@@ -268,5 +282,146 @@ public class TransactionSupportTest {
         } finally {
             TransactionSupport.stopSharingOnThisThread();
         }
+    }
+    
+    @FunctionalInterface
+    private interface Work {
+        void run() throws Exception;
+    }
+    
+    // The text the error of a call that did the given work starts with, or null when that error is left as it is
+    private static String errorNoticeAfter(Work work) {
+        McpSchema.CallToolResult error = ResponseSupport.error("Exception @tool=dummy_tool: failure");
+        try (CallModelChanges.Scope scope = CallModelChanges.open()) {
+            try {
+                work.run();
+            } catch (Exception expected) {
+                // The failure is what the error reports; what is asked here is what the error says besides
+            }
+            McpSchema.CallToolResult annotated = scope.annotate(error);
+            return annotated == error ? null : ((McpSchema.TextContent) annotated.content().get(0)).text();
+        }
+    }
+    
+    @Test
+    void call_ok_recordsTheCommitWithTheIdOfTheElementTheEditReturned() {
+        TransactionSupport support = new TransactionSupport(new FakeTransactionManager());
+        IClass created = mock(IClass.class);
+        when(created.getId()).thenReturn("class-id");
+        
+        String notice = errorNoticeAfter(() -> support.call(() -> created));
+        
+        assertNotNull(notice, "An error after the commit must say the model may have changed");
+        assertTrue(notice.contains("was committed"), notice);
+        assertTrue(notice.contains("with ID class-id."), notice);
+    }
+    
+    @Test
+    void call_ok_recordsTheCommitWithTheIdOfThePresentationTheEditReturned() {
+        TransactionSupport support = new TransactionSupport(new FakeTransactionManager());
+        INodePresentation created = mock(INodePresentation.class);
+        when(created.getID()).thenReturn("presentation-id");
+        
+        String notice = errorNoticeAfter(() -> support.call(() -> created));
+        
+        assertNotNull(notice);
+        assertTrue(notice.contains("with ID presentation-id."), notice);
+    }
+    
+    @Test
+    void run_ok_recordsTheCommitOfAnEditThatReturnsNothing() {
+        TransactionSupport support = new TransactionSupport(new FakeTransactionManager());
+        
+        String notice = errorNoticeAfter(() -> support.run(() -> { }));
+        
+        assertNotNull(notice);
+        assertTrue(notice.contains("was committed"), notice);
+        assertFalse(notice.contains("ID"), "There is no ID to name: " + notice);
+    }
+    
+    @Test
+    void call_ok_returnsTheResultWhenItsIdCannotBeRead() throws Exception {
+        TransactionSupport support = new TransactionSupport(new FakeTransactionManager());
+        IClass created = mock(IClass.class);
+        when(created.getId()).thenThrow(new IllegalStateException("id unreadable"));
+        
+        try (CallModelChanges.Scope scope = CallModelChanges.open()) {
+            assertSame(created, support.call(() -> created));
+            String text = ((McpSchema.TextContent) scope.annotate(ResponseSupport.error("failure")).content().get(0)).text();
+            assertTrue(text.contains("was committed"), text);
+            assertFalse(text.contains("ID"), text);
+        }
+    }
+    
+    @Test
+    void call_ng_recordsNothingWhenTheRollbackIsConfirmed() {
+        FakeTransactionManager manager = new FakeTransactionManager();
+        TransactionSupport support = new TransactionSupport(manager);
+        
+        String notice = errorNoticeAfter(() -> support.call(() -> {
+            throw new IllegalArgumentException("action failure");
+        }));
+        
+        assertNull(notice, "A failure that was rolled back changed nothing: " + notice);
+        assertEquals(1, manager.abortCount);
+    }
+    
+    @Test
+    void call_ng_recordsAnUnconfirmedRollbackWhenTheAbortFails() {
+        FakeTransactionManager manager = new FakeTransactionManager();
+        manager.failOnAbort = true;
+        TransactionSupport support = new TransactionSupport(manager);
+        
+        String notice = errorNoticeAfter(() -> support.call(() -> {
+            throw new IllegalArgumentException("action failure");
+        }));
+        
+        assertNotNull(notice);
+        assertTrue(notice.contains("could not be confirmed"), notice);
+    }
+    
+    @Test
+    void call_ng_recordsNothingWhenAFailedCommitIsRolledBack() {
+        FakeTransactionManager manager = new FakeTransactionManager();
+        manager.failOnEnd = true;
+        TransactionSupport support = new TransactionSupport(manager);
+        
+        String notice = errorNoticeAfter(() -> support.call(() -> "done"));
+        
+        assertNull(notice, "A refused commit that was aborted kept nothing: " + notice);
+        assertEquals(1, manager.abortCount);
+    }
+    
+    @Test
+    void call_ng_recordsAnUnconfirmedRollbackWhenAFailedCommitLeavesNothingToAbort() {
+        FakeTransactionManager manager = new FakeTransactionManager();
+        manager.failOnEnd = true;
+        manager.closeOnFailedEnd = true;
+        TransactionSupport support = new TransactionSupport(manager);
+        
+        String notice = errorNoticeAfter(() -> support.call(() -> "done"));
+        
+        assertNotNull(notice);
+        assertTrue(notice.contains("could not be confirmed"), notice);
+        assertEquals(0, manager.abortCount);
+    }
+    
+    @Test
+    void call_ok_recordsNothingInASharedTransaction() {
+        TransactionSupport support = new TransactionSupport(new FakeTransactionManager());
+        
+        String notice = errorNoticeAfter(() -> {
+            TransactionSupport.shareOnThisThread(new FakeTransactionBoundary());
+            try {
+                support.call(() -> "done");
+                support.call(() -> {
+                    throw new IllegalArgumentException("action failure");
+                });
+            } finally {
+                TransactionSupport.stopSharingOnThisThread();
+            }
+        });
+        
+        assertNull(notice, "A shared transaction is the run's to report: " + notice);
     }
 }

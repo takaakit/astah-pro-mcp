@@ -768,7 +768,16 @@ public class ActivityDiagramEditorToolTest {
     
     @Test
     void createPartition_ok_nullTreatedAsEmpty() throws Exception {
-        PartitionFixture fixture = createPartitionFixture("Partition Fixture");
+        // Create activity diagram
+        ActivityDiagramEditor activityDiagramEditor = projectAccessor.getDiagramEditorFactory().getActivityDiagramEditor();
+        IActivityDiagram activityDiagram = transactionSupport.call(() ->
+            activityDiagramEditor.createActivityDiagram(projectAccessor.getProject(), "Partition Fixture"));
+        activityDiagramEditor.setDiagram(activityDiagram);
+        
+        // Create partitions
+        INodePresentation partitionP1 = transactionSupport.call(() -> activityDiagramEditor.createPartition(null, null, "P1", false));
+        INodePresentation partitionP2 = transactionSupport.call(() -> activityDiagramEditor.createPartition(null, partitionP1, "P2", false));
+        transactionSupport.call(() -> activityDiagramEditor.createPartition(partitionP2, null, "S1", false));
         
         // ----------------------------------------
         // Call createPartition()
@@ -776,7 +785,7 @@ public class ActivityDiagramEditorToolTest {
         NodePresentationDTO outputDTO = TestSupport.instance().invokeToolMethodReturningDtoAndContents(
             createPartition,
             tool,
-            new NewPartitionDTO(fixture.diagram().getId(), null, null, "Test Partition", false),
+            new NewPartitionDTO(activityDiagram.getId(), null, null, "Test Partition", false),
             NodePresentationDTO.class);
         
         // Check output DTO
@@ -784,13 +793,22 @@ public class ActivityDiagramEditorToolTest {
         
         // Check that the new partition is appended after the last top-level partition
         IPartition newPartition = (IPartition) TestSupport.instance().getPresentationById(outputDTO.presentation().id()).getModel();
-        assertEquals(fixture.p2().getModel().getId(), newPartition.getPreviousPartition().getId());
+        assertEquals(partitionP2.getModel().getId(), newPartition.getPreviousPartition().getId());
         assertNull(newPartition.getSuperPartition().getSuperPartition());
     }
     
     @Test
     void createPartition_ok_emptySuperWithNestedPrevious() throws Exception {
-        PartitionFixture fixture = createPartitionFixture("Partition Fixture");
+        // Create activity diagram
+        ActivityDiagramEditor activityDiagramEditor = projectAccessor.getDiagramEditorFactory().getActivityDiagramEditor();
+        IActivityDiagram activityDiagram = transactionSupport.call(() ->
+            activityDiagramEditor.createActivityDiagram(projectAccessor.getProject(), "Partition Fixture"));
+        activityDiagramEditor.setDiagram(activityDiagram);
+        
+        // Create partitions
+        INodePresentation partitionP1 = transactionSupport.call(() -> activityDiagramEditor.createPartition(null, null, "P1", false));
+        INodePresentation partitionP2 = transactionSupport.call(() -> activityDiagramEditor.createPartition(null, partitionP1, "P2", false));
+        INodePresentation partitionS1 = transactionSupport.call(() -> activityDiagramEditor.createPartition(partitionP2, null, "S1", false));
         
         // ----------------------------------------
         // Call createPartition()
@@ -798,7 +816,7 @@ public class ActivityDiagramEditorToolTest {
         NodePresentationDTO outputDTO = TestSupport.instance().invokeToolMethodReturningDtoAndContents(
             createPartition,
             tool,
-            new NewPartitionDTO(fixture.diagram().getId(), "", fixture.s1().getID(), "Test Partition", false),
+            new NewPartitionDTO(activityDiagram.getId(), "", partitionS1.getID(), "Test Partition", false),
             NodePresentationDTO.class);
         
         // Check output DTO
@@ -806,15 +824,22 @@ public class ActivityDiagramEditorToolTest {
         
         // Check that the new partition is placed in the super partition of the previous partition
         IPartition newPartition = (IPartition) TestSupport.instance().getPresentationById(outputDTO.presentation().id()).getModel();
-        assertEquals(fixture.p2().getModel().getId(), newPartition.getSuperPartition().getId());
-        assertEquals(fixture.s1().getModel().getId(), newPartition.getPreviousPartition().getId());
+        assertEquals(partitionP2.getModel().getId(), newPartition.getSuperPartition().getId());
+        assertEquals(partitionS1.getModel().getId(), newPartition.getPreviousPartition().getId());
     }
     
     @Test
     void createPartition_ng_superNotPartition() throws Exception {
-        PartitionFixture fixture = createPartitionFixture("Partition Fixture");
+        // Create activity diagram
+        ActivityDiagramEditor activityDiagramEditor = projectAccessor.getDiagramEditorFactory().getActivityDiagramEditor();
+        IActivityDiagram activityDiagram = transactionSupport.call(() ->
+            activityDiagramEditor.createActivityDiagram(projectAccessor.getProject(), "Partition Fixture"));
+        activityDiagramEditor.setDiagram(activityDiagram);
         
-        int presentationCountBefore = fixture.diagram().getPresentations().length;
+        // Create action
+        INodePresentation action = transactionSupport.call(() -> activityDiagramEditor.createAction("Fixture Action", new Point2D.Double(800, 300)));
+        
+        int presentationCountBefore = activityDiagram.getPresentations().length;
         
         // ----------------------------------------
         // Call createPartition()
@@ -823,23 +848,30 @@ public class ActivityDiagramEditorToolTest {
             TestSupport.instance().invokeToolMethodReturningDtoAndContents(
                 createPartition,
                 tool,
-                new NewPartitionDTO(fixture.diagram().getId(), fixture.action().getID(), "", "Test Partition", false),
+                new NewPartitionDTO(activityDiagram.getId(), action.getID(), "", "Test Partition", false),
                 NodePresentationDTO.class);
         });
         
         // Check exception
         assertInstanceOf(IllegalArgumentException.class, exception.getCause());
-        assertTrue(exception.getCause().getMessage().contains("The super partition (ID: " + fixture.action().getID() + ", type: Action) is not a partition."));
+        assertTrue(exception.getCause().getMessage().contains("The super partition (ID: " + action.getID() + ", type: Action) is not a partition."));
         
         // Check that nothing was drawn on the diagram
-        assertEquals(presentationCountBefore, fixture.diagram().getPresentations().length);
+        assertEquals(presentationCountBefore, activityDiagram.getPresentations().length);
     }
     
     @Test
     void createPartition_ng_previousNotPartition() throws Exception {
-        PartitionFixture fixture = createPartitionFixture("Partition Fixture");
+        // Create activity diagram
+        ActivityDiagramEditor activityDiagramEditor = projectAccessor.getDiagramEditorFactory().getActivityDiagramEditor();
+        IActivityDiagram activityDiagram = transactionSupport.call(() ->
+            activityDiagramEditor.createActivityDiagram(projectAccessor.getProject(), "Partition Fixture"));
+        activityDiagramEditor.setDiagram(activityDiagram);
         
-        int presentationCountBefore = fixture.diagram().getPresentations().length;
+        // Create action
+        INodePresentation action = transactionSupport.call(() -> activityDiagramEditor.createAction("Fixture Action", new Point2D.Double(800, 300)));
+        
+        int presentationCountBefore = activityDiagram.getPresentations().length;
         
         // ----------------------------------------
         // Call createPartition()
@@ -848,27 +880,35 @@ public class ActivityDiagramEditorToolTest {
             TestSupport.instance().invokeToolMethodReturningDtoAndContents(
                 createPartition,
                 tool,
-                new NewPartitionDTO(fixture.diagram().getId(), "", fixture.action().getID(), "Test Partition", false),
+                new NewPartitionDTO(activityDiagram.getId(), "", action.getID(), "Test Partition", false),
                 NodePresentationDTO.class);
         });
         
         // Check exception
         assertInstanceOf(IllegalArgumentException.class, exception.getCause());
-        assertTrue(exception.getCause().getMessage().contains("The previous partition (ID: " + fixture.action().getID() + ", type: Action) is not a partition."));
+        assertTrue(exception.getCause().getMessage().contains("The previous partition (ID: " + action.getID() + ", type: Action) is not a partition."));
         
         // Check that nothing was drawn on the diagram
-        assertEquals(presentationCountBefore, fixture.diagram().getPresentations().length);
+        assertEquals(presentationCountBefore, activityDiagram.getPresentations().length);
     }
     
     @Test
     void createPartition_ng_superNotOnTargetDiagram() throws Exception {
-        PartitionFixture fixture = createPartitionFixture("Partition Fixture");
+        // Create activity diagram
+        ActivityDiagramEditor activityDiagramEditor = projectAccessor.getDiagramEditorFactory().getActivityDiagramEditor();
+        IActivityDiagram activityDiagram = transactionSupport.call(() ->
+            activityDiagramEditor.createActivityDiagram(projectAccessor.getProject(), "Partition Fixture"));
         
-        // Another activity diagram, whose partition an agent may pass by mistake
-        PartitionFixture anotherFixture = createPartitionFixture("Another Partition Fixture");
+        // Create another activity diagram
+        IActivityDiagram anotherActivityDiagram = transactionSupport.call(() ->
+            activityDiagramEditor.createActivityDiagram(projectAccessor.getProject(), "Another Partition Fixture"));
+        activityDiagramEditor.setDiagram(anotherActivityDiagram);
         
-        int presentationCountBefore = fixture.diagram().getPresentations().length;
-        int anotherPresentationCountBefore = anotherFixture.diagram().getPresentations().length;
+        // Create partition
+        INodePresentation partitionP1 = transactionSupport.call(() -> activityDiagramEditor.createPartition(null, null, "P1", false));
+        
+        int presentationCountBefore = activityDiagram.getPresentations().length;
+        int anotherPresentationCountBefore = anotherActivityDiagram.getPresentations().length;
         
         // ----------------------------------------
         // Call createPartition()
@@ -877,29 +917,37 @@ public class ActivityDiagramEditorToolTest {
             TestSupport.instance().invokeToolMethodReturningDtoAndContents(
                 createPartition,
                 tool,
-                new NewPartitionDTO(fixture.diagram().getId(), anotherFixture.p1().getID(), "", "Test Partition", false),
+                new NewPartitionDTO(activityDiagram.getId(), partitionP1.getID(), "", "Test Partition", false),
                 NodePresentationDTO.class);
         });
         
         // Check exception
         assertInstanceOf(IllegalArgumentException.class, exception.getCause());
-        assertTrue(exception.getCause().getMessage().contains("The super partition (ID: " + anotherFixture.p1().getID() + ") is not on the target activity diagram 'Partition Fixture'"));
+        assertTrue(exception.getCause().getMessage().contains("The super partition (ID: " + partitionP1.getID() + ") is not on the target activity diagram 'Partition Fixture'"));
         assertTrue(exception.getCause().getMessage().contains("'Another Partition Fixture'"));
         
         // Check that nothing was drawn on either diagram
-        assertEquals(presentationCountBefore, fixture.diagram().getPresentations().length);
-        assertEquals(anotherPresentationCountBefore, anotherFixture.diagram().getPresentations().length);
+        assertEquals(presentationCountBefore, activityDiagram.getPresentations().length);
+        assertEquals(anotherPresentationCountBefore, anotherActivityDiagram.getPresentations().length);
     }
     
     @Test
     void createPartition_ng_previousNotOnTargetDiagram() throws Exception {
-        PartitionFixture fixture = createPartitionFixture("Partition Fixture");
+        // Create activity diagram
+        ActivityDiagramEditor activityDiagramEditor = projectAccessor.getDiagramEditorFactory().getActivityDiagramEditor();
+        IActivityDiagram activityDiagram = transactionSupport.call(() ->
+            activityDiagramEditor.createActivityDiagram(projectAccessor.getProject(), "Partition Fixture"));
         
-        // Another activity diagram, whose partition an agent may pass by mistake
-        PartitionFixture anotherFixture = createPartitionFixture("Another Partition Fixture");
+        // Create another activity diagram
+        IActivityDiagram anotherActivityDiagram = transactionSupport.call(() ->
+            activityDiagramEditor.createActivityDiagram(projectAccessor.getProject(), "Another Partition Fixture"));
+        activityDiagramEditor.setDiagram(anotherActivityDiagram);
         
-        int presentationCountBefore = fixture.diagram().getPresentations().length;
-        int anotherPresentationCountBefore = anotherFixture.diagram().getPresentations().length;
+        // Create partition
+        INodePresentation partitionP1 = transactionSupport.call(() -> activityDiagramEditor.createPartition(null, null, "P1", false));
+        
+        int presentationCountBefore = activityDiagram.getPresentations().length;
+        int anotherPresentationCountBefore = anotherActivityDiagram.getPresentations().length;
         
         // ----------------------------------------
         // Call createPartition()
@@ -908,25 +956,33 @@ public class ActivityDiagramEditorToolTest {
             TestSupport.instance().invokeToolMethodReturningDtoAndContents(
                 createPartition,
                 tool,
-                new NewPartitionDTO(fixture.diagram().getId(), "", anotherFixture.p1().getID(), "Test Partition", false),
+                new NewPartitionDTO(activityDiagram.getId(), "", partitionP1.getID(), "Test Partition", false),
                 NodePresentationDTO.class);
         });
         
         // Check exception
         assertInstanceOf(IllegalArgumentException.class, exception.getCause());
-        assertTrue(exception.getCause().getMessage().contains("The previous partition (ID: " + anotherFixture.p1().getID() + ") is not on the target activity diagram 'Partition Fixture'"));
+        assertTrue(exception.getCause().getMessage().contains("The previous partition (ID: " + partitionP1.getID() + ") is not on the target activity diagram 'Partition Fixture'"));
         assertTrue(exception.getCause().getMessage().contains("'Another Partition Fixture'"));
         
         // Check that nothing was drawn on either diagram
-        assertEquals(presentationCountBefore, fixture.diagram().getPresentations().length);
-        assertEquals(anotherPresentationCountBefore, anotherFixture.diagram().getPresentations().length);
+        assertEquals(presentationCountBefore, activityDiagram.getPresentations().length);
+        assertEquals(anotherPresentationCountBefore, anotherActivityDiagram.getPresentations().length);
     }
     
     @Test
     void createPartition_ng_superOrientationMismatch() throws Exception {
-        PartitionFixture fixture = createPartitionFixture("Partition Fixture");
+        // Create activity diagram
+        ActivityDiagramEditor activityDiagramEditor = projectAccessor.getDiagramEditorFactory().getActivityDiagramEditor();
+        IActivityDiagram activityDiagram = transactionSupport.call(() ->
+            activityDiagramEditor.createActivityDiagram(projectAccessor.getProject(), "Partition Fixture"));
+        activityDiagramEditor.setDiagram(activityDiagram);
         
-        int presentationCountBefore = fixture.diagram().getPresentations().length;
+        // Create partitions
+        INodePresentation partitionP1 = transactionSupport.call(() -> activityDiagramEditor.createPartition(null, null, "P1", false));
+        INodePresentation partitionP2 = transactionSupport.call(() -> activityDiagramEditor.createPartition(null, partitionP1, "P2", false));
+        
+        int presentationCountBefore = activityDiagram.getPresentations().length;
         
         // ----------------------------------------
         // Call createPartition()
@@ -935,23 +991,30 @@ public class ActivityDiagramEditorToolTest {
             TestSupport.instance().invokeToolMethodReturningDtoAndContents(
                 createPartition,
                 tool,
-                new NewPartitionDTO(fixture.diagram().getId(), fixture.p2().getID(), "", "Test Partition", true),
+                new NewPartitionDTO(activityDiagram.getId(), partitionP2.getID(), "", "Test Partition", true),
                 NodePresentationDTO.class);
         });
         
         // Check exception
         assertInstanceOf(IllegalArgumentException.class, exception.getCause());
-        assertTrue(exception.getCause().getMessage().contains("The super partition 'P2' (ID: " + fixture.p2().getID() + ") is vertical, but isHorizontal specifies a horizontal partition."));
+        assertTrue(exception.getCause().getMessage().contains("The super partition 'P2' (ID: " + partitionP2.getID() + ") is vertical, but isHorizontal specifies a horizontal partition."));
         
         // Check that nothing was drawn on the diagram
-        assertEquals(presentationCountBefore, fixture.diagram().getPresentations().length);
+        assertEquals(presentationCountBefore, activityDiagram.getPresentations().length);
     }
     
     @Test
     void createPartition_ng_previousOrientationMismatch() throws Exception {
-        PartitionFixture fixture = createPartitionFixture("Partition Fixture");
+        // Create activity diagram
+        ActivityDiagramEditor activityDiagramEditor = projectAccessor.getDiagramEditorFactory().getActivityDiagramEditor();
+        IActivityDiagram activityDiagram = transactionSupport.call(() ->
+            activityDiagramEditor.createActivityDiagram(projectAccessor.getProject(), "Partition Fixture"));
+        activityDiagramEditor.setDiagram(activityDiagram);
         
-        int presentationCountBefore = fixture.diagram().getPresentations().length;
+        // Create partition
+        INodePresentation partitionP1 = transactionSupport.call(() -> activityDiagramEditor.createPartition(null, null, "P1", false));
+        
+        int presentationCountBefore = activityDiagram.getPresentations().length;
         
         // ----------------------------------------
         // Call createPartition()
@@ -960,23 +1023,31 @@ public class ActivityDiagramEditorToolTest {
             TestSupport.instance().invokeToolMethodReturningDtoAndContents(
                 createPartition,
                 tool,
-                new NewPartitionDTO(fixture.diagram().getId(), "", fixture.p1().getID(), "Test Partition", true),
+                new NewPartitionDTO(activityDiagram.getId(), "", partitionP1.getID(), "Test Partition", true),
                 NodePresentationDTO.class);
         });
         
         // Check exception
         assertInstanceOf(IllegalArgumentException.class, exception.getCause());
-        assertTrue(exception.getCause().getMessage().contains("The previous partition 'P1' (ID: " + fixture.p1().getID() + ") is vertical, but isHorizontal specifies a horizontal partition."));
+        assertTrue(exception.getCause().getMessage().contains("The previous partition 'P1' (ID: " + partitionP1.getID() + ") is vertical, but isHorizontal specifies a horizontal partition."));
         
         // Check that nothing was drawn on the diagram
-        assertEquals(presentationCountBefore, fixture.diagram().getPresentations().length);
+        assertEquals(presentationCountBefore, activityDiagram.getPresentations().length);
     }
     
     @Test
     void createPartition_ng_previousNotSubPartitionOfSuper() throws Exception {
-        PartitionFixture fixture = createPartitionFixture("Partition Fixture");
+        // Create activity diagram
+        ActivityDiagramEditor activityDiagramEditor = projectAccessor.getDiagramEditorFactory().getActivityDiagramEditor();
+        IActivityDiagram activityDiagram = transactionSupport.call(() ->
+            activityDiagramEditor.createActivityDiagram(projectAccessor.getProject(), "Partition Fixture"));
+        activityDiagramEditor.setDiagram(activityDiagram);
         
-        int presentationCountBefore = fixture.diagram().getPresentations().length;
+        // Create partitions
+        INodePresentation partitionP1 = transactionSupport.call(() -> activityDiagramEditor.createPartition(null, null, "P1", false));
+        INodePresentation partitionP2 = transactionSupport.call(() -> activityDiagramEditor.createPartition(null, partitionP1, "P2", false));
+        
+        int presentationCountBefore = activityDiagram.getPresentations().length;
         
         // ----------------------------------------
         // Call createPartition()
@@ -985,24 +1056,34 @@ public class ActivityDiagramEditorToolTest {
             TestSupport.instance().invokeToolMethodReturningDtoAndContents(
                 createPartition,
                 tool,
-                new NewPartitionDTO(fixture.diagram().getId(), fixture.p2().getID(), fixture.p1().getID(), "Test Partition", false),
+                new NewPartitionDTO(activityDiagram.getId(), partitionP2.getID(), partitionP1.getID(), "Test Partition", false),
                 NodePresentationDTO.class);
         });
         
         // Check exception
         assertInstanceOf(IllegalArgumentException.class, exception.getCause());
-        assertTrue(exception.getCause().getMessage().contains("The previous partition 'P1' (ID: " + fixture.p1().getID() + ") is not a sub partition of the super partition 'P2' (ID: " + fixture.p2().getID() + ")."));
+        assertTrue(exception.getCause().getMessage().contains("The previous partition 'P1' (ID: " + partitionP1.getID() + ") is not a sub partition of the super partition 'P2' (ID: " + partitionP2.getID() + ")."));
         
         // Check that nothing was drawn on the diagram
-        assertEquals(presentationCountBefore, fixture.diagram().getPresentations().length);
+        assertEquals(presentationCountBefore, activityDiagram.getPresentations().length);
     }
     
     @Test
     void createPartition_ng_previousIsDimension() throws Exception {
-        PartitionFixture fixture = createPartitionFixture("Partition Fixture");
-        INodePresentation dimension = fixture.dimension();
+        // Create activity diagram
+        ActivityDiagramEditor activityDiagramEditor = projectAccessor.getDiagramEditorFactory().getActivityDiagramEditor();
+        IActivityDiagram activityDiagram = transactionSupport.call(() ->
+            activityDiagramEditor.createActivityDiagram(projectAccessor.getProject(), "Partition Fixture"));
+        activityDiagramEditor.setDiagram(activityDiagram);
         
-        int presentationCountBefore = fixture.diagram().getPresentations().length;
+        // Create partition
+        INodePresentation partitionP1 = transactionSupport.call(() -> activityDiagramEditor.createPartition(null, null, "P1", false));
+        
+        // Get dimension
+        // Astah creates the dimension to hold the top-level partitions
+        IPresentation dimension = ((IPartition) partitionP1.getModel()).getSuperPartition().getPresentations()[0];
+        
+        int presentationCountBefore = activityDiagram.getPresentations().length;
         
         // ----------------------------------------
         // Call createPartition()
@@ -1011,7 +1092,7 @@ public class ActivityDiagramEditorToolTest {
             TestSupport.instance().invokeToolMethodReturningDtoAndContents(
                 createPartition,
                 tool,
-                new NewPartitionDTO(fixture.diagram().getId(), "", dimension.getID(), "Test Partition", false),
+                new NewPartitionDTO(activityDiagram.getId(), "", dimension.getID(), "Test Partition", false),
                 NodePresentationDTO.class);
         });
         
@@ -1020,40 +1101,7 @@ public class ActivityDiagramEditorToolTest {
         assertTrue(exception.getCause().getMessage().contains("The previous partition (ID: " + dimension.getID() + ") is the dimension that Astah creates to hold the partitions of one orientation."));
         
         // Check that nothing was drawn on the diagram
-        assertEquals(presentationCountBefore, fixture.diagram().getPresentations().length);
-    }
-    
-    // Creates an activity diagram with the vertical partitions P1 and P2, the partition S1 in P2, and an action
-    private PartitionFixture createPartitionFixture(String diagramName) throws Exception {
-        ActivityDiagramEditor activityDiagramEditor = projectAccessor.getDiagramEditorFactory().getActivityDiagramEditor();
-        
-        return transactionSupport.call(() -> {
-            IActivityDiagram diagram = activityDiagramEditor.createActivityDiagram(projectAccessor.getProject(), diagramName);
-            activityDiagramEditor.setDiagram(diagram);
-            INodePresentation p1 = activityDiagramEditor.createPartition(null, null, "P1", false);
-            INodePresentation p2 = activityDiagramEditor.createPartition(null, p1, "P2", false);
-            INodePresentation s1 = activityDiagramEditor.createPartition(p2, null, "S1", false);
-            INodePresentation action = activityDiagramEditor.createAction("Fixture Action", new Point2D.Double(800, 300));
-            return new PartitionFixture(diagram, p1, p2, s1, action);
-        });
-    }
-    
-    private record PartitionFixture(
-        IActivityDiagram diagram,
-        INodePresentation p1,
-        INodePresentation p2,
-        INodePresentation s1,
-        INodePresentation action) {
-        
-        // The dimension that Astah creates to hold the top-level partitions
-        INodePresentation dimension() throws Exception {
-            for (IPresentation presentation : diagram.getPresentations()) {
-                if (presentation.getModel() instanceof IPartition partition && partition.getSuperPartition() == null) {
-                    return (INodePresentation) presentation;
-                }
-            }
-            throw new IllegalStateException("No dimension is drawn on the diagram: " + diagram.getName());
-        }
+        assertEquals(presentationCountBefore, activityDiagram.getPresentations().length);
     }
     
     @Test
@@ -1094,6 +1142,44 @@ public class ActivityDiagramEditorToolTest {
         
         // Check output DTO
         assertNotNull(outputDTO);
+    }
+    
+    @Test
+    void createPin_ng_parentNotAction() throws Exception {
+        // Get activity diagram
+        IActivityDiagram activityDiagram = (IActivityDiagram) TestSupport.instance().getNamedElementByClassAndName(
+            IActivityDiagram.class,
+            "Activity Diagram0");
+        
+        // Get class
+        IClass class_ = (IClass) TestSupport.instance().getNamedElementByClassAndName(
+            IClass.class,
+            "Foo");
+        
+        // Get partition
+        INodePresentation partition = (INodePresentation) TestSupport.instance().getPresentationByTypeAndLabel(
+            "Partition",
+            "Partition2");
+        
+        int presentationCountBefore = activityDiagram.getPresentations().length;
+        
+        // ----------------------------------------
+        // Call createPin()
+        // ----------------------------------------
+        Exception exception = assertThrows(Exception.class, () -> {
+            TestSupport.instance().invokeToolMethodReturningDtoAndContents(
+                createPin,
+                tool,
+                new NewPinWithBaseClassAndParentActionDTO(activityDiagram.getId(), class_.getId(), partition.getID(), "Test Pin", true, 250, 350),
+                NodePresentationDTO.class);
+        });
+        
+        // Check exception
+        assertInstanceOf(IllegalArgumentException.class, exception.getCause());
+        assertTrue(exception.getCause().getMessage().contains("The parent action (ID: " + partition.getID() + ") must be the presentation of an action (actual type: Partition)."), exception.getCause().getMessage());
+        
+        // Check that nothing was drawn on the diagram
+        assertEquals(presentationCountBefore, activityDiagram.getPresentations().length);
     }
     
     @Test

@@ -207,14 +207,14 @@ public class DiagramLayoutLintToolTest {
         
         // Check output DTO
         // Check if overlaps are detected correctly, with none missing or extra.
-        assertEquals(5, outputDTO.contents().lines().count());
+        assertEquals(6, outputDTO.contents().lines().count());
+        assertEquals(1, outputDTO.contents().lines().filter(line -> line.contains("Transition") && line.contains("State2")).count());
         assertEquals(1, outputDTO.contents().lines().filter(line -> line.contains("Choice0") && line.contains("Choice1")).count());
         assertEquals(1, outputDTO.contents().lines().filter(line -> line.contains("ForkPseudostate0") && line.contains("JoinPseudostate0")).count());
         assertEquals(1, outputDTO.contents().lines().filter(line -> line.contains("InitialPseudostate0") && line.contains("Note4")).count());
         assertEquals(2, outputDTO.contents().lines().filter(line -> line.matches(".*Transition.*Transition.*")).count());
     }
     
-    // A line shorter than about 5 pixels used to be reported as overlapping every other line on the diagram, however far away
     @Test
     void detectOverlapsBetweenLines_ok_shortLinesFarApartDoNotOverlap() throws Exception {
         for (double length : new double[] { 3, 4.5, 4.99 }) {
@@ -232,7 +232,6 @@ public class DiagramLayoutLintToolTest {
         assertEquals(1, detectOverlapsBetweenLines(link("Short", 100, 0, 103, 0), link("Long", 0, 2, 400, 2)).lines().count());
     }
     
-    // A line overlaps another when it runs within 4 pixels of it for all but 4 pixels of its own length
     @Test
     void detectOverlapsBetweenLines_ok_aLineOverlapsWhenItRunsAlongTheOtherAlmostAllTheWay() throws Exception {
         // Parallel 2 pixels apart over the same span
@@ -248,7 +247,36 @@ public class DiagramLayoutLintToolTest {
         assertEquals(1, detectOverlapsBetweenLines(link("V", 100, -5, 100, 5), link("H", 0, 0, 400, 0)).lines().count());
         assertEquals("", detectOverlapsBetweenLines(link("V", 100, -10, 100, 10), link("H", 0, 0, 400, 0)));
     }
-    
+
+    @Test
+    void detectOverlapsBetweenLines_ok_linesOverlapUpToExactlyTheTolerance() throws Exception {
+        assertEquals(1, detectOverlapsBetweenLines(link("A", 0, 0, 400, 0), link("B", 0, 3.999, 400, 3.999)).lines().count());
+        assertEquals(1, detectOverlapsBetweenLines(link("A", 0, 0, 400, 0), link("B", 0, 4, 400, 4)).lines().count());
+        assertEquals("", detectOverlapsBetweenLines(link("A", 0, 0, 400, 0), link("B", 0, 4.001, 400, 4.001)));
+
+        // Along the length: a short line just within the tolerance past the end of a long one overlaps it, one just beyond does not
+        assertEquals(1, detectOverlapsBetweenLines(link("Short", 403.999, 0, 406.999, 0), link("Long", 0, 0, 400, 0)).lines().count());
+        assertEquals("", detectOverlapsBetweenLines(link("Short", 404.001, 0, 407.001, 0), link("Long", 0, 0, 400, 0)));
+    }
+
+    @Test
+    void detectOverlapsBetweenLines_ok_reportsEveryOverlappingPairInTheOrderOfTheLinks() throws Exception {
+        ILinkPresentation pointless = mock(ILinkPresentation.class);
+        when(pointless.getPoints()).thenReturn(new Point2D[] { new Point2D.Double(0, 0) });
+
+        String report = detectOverlapsBetweenLines(
+            link("A", 0, 0, 400, 0),
+            link("Far", 0, 1000, 400, 1000),
+            pointless,
+            link("B", 0, 2, 400, 2),
+            link("C", 0, 1002, 400, 1002),
+            link("D", 0, 1, 400, 1));
+
+        assertEquals(List.of("A-B", "A-D", "Far-C", "B-D"), report.lines()
+            .map(line -> line.replaceAll(".*\\(id=(\\w+)\\) overlaps with .*\\(id=(\\w+)\\)", "$1-$2"))
+            .toList());
+    }
+
     private String detectOverlapsBetweenLines(ILinkPresentation... links) throws Exception {
         Method method = TestSupport.getAccessibleMethod(DiagramLayoutLintTool.class, "detectOverlapsBetweenLines", List.class);
         return method.invoke(tool, List.of(links)).toString();

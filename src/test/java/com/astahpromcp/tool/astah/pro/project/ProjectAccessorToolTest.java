@@ -173,11 +173,13 @@ public class ProjectAccessorToolTest {
         // ----------------------------------------
         // Call openProject()
         // ----------------------------------------
-        Exception exception = assertThrows(Exception.class, () -> TestSupport.instance().invokeToolMethodReturningDto(
-            openProject,
-            tool,
-            new FilePathDTO(relativePath),
-            NamedElementDTO.class));
+        Exception exception = assertThrows(Exception.class, () -> {
+            TestSupport.instance().invokeToolMethodReturningDto(
+                openProject,
+                tool,
+                new FilePathDTO(relativePath),
+                NamedElementDTO.class);
+        });
         
         // Astah would resolve it against its own folder, not the agent's, so it is rejected even though the file exists here
         assertEquals("The specified file path is not an absolute path: " + relativePath + ". Specify the absolute path, e.g., C:\\work\\model.asta.",
@@ -216,11 +218,13 @@ public class ProjectAccessorToolTest {
         // ----------------------------------------
         // Call openProject()
         // ----------------------------------------
-        Exception exception = assertThrows(Exception.class, () -> TestSupport.instance().invokeToolMethodReturningDto(
-            openProject,
-            tool,
-            new FilePathDTO(Path.of("src/test/resources/modelfile/project/NotExisting.asta").toAbsolutePath().toString()),
-            NamedElementDTO.class));
+        Exception exception = assertThrows(Exception.class, () -> {
+            TestSupport.instance().invokeToolMethodReturningDto(
+                openProject,
+                tool,
+                new FilePathDTO(Path.of("src/test/resources/modelfile/project/NotExisting.asta").toAbsolutePath().toString()),
+                NamedElementDTO.class);
+        });
         
         // Check that the current project is kept open
         assertTrue(exception.getCause().getMessage().contains("does not exist"));
@@ -235,11 +239,13 @@ public class ProjectAccessorToolTest {
         // ----------------------------------------
         // Call createProject()
         // ----------------------------------------
-        Exception exception = assertThrows(Exception.class, () -> TestSupport.instance().invokeToolMethodReturningDto(
-            createProject,
-            tool,
-            new NoInputDTO(),
-            NamedElementDTO.class));
+        Exception exception = assertThrows(Exception.class, () -> {
+            TestSupport.instance().invokeToolMethodReturningDto(
+                createProject,
+                tool,
+                new NoInputDTO(),
+                NamedElementDTO.class);
+        });
         
         // Check that the unsaved changes were kept
         assertTrue(exception.getCause().getMessage().contains("untitled"));
@@ -255,11 +261,13 @@ public class ProjectAccessorToolTest {
         // ----------------------------------------
         // Call createProject()
         // ----------------------------------------
-        Exception exception = assertThrows(Exception.class, () -> TestSupport.instance().invokeToolMethodReturningDto(
-            createProject,
-            tool,
-            new NoInputDTO(),
-            NamedElementDTO.class));
+        Exception exception = assertThrows(Exception.class, () -> {
+            TestSupport.instance().invokeToolMethodReturningDto(
+                createProject,
+                tool,
+                new NoInputDTO(),
+                NamedElementDTO.class);
+        });
         
         // Check that the unsaved changes were kept
         assertTrue(exception.getCause().getMessage().contains("unsaved changes"));
@@ -274,11 +282,13 @@ public class ProjectAccessorToolTest {
         // ----------------------------------------
         // Call openProject()
         // ----------------------------------------
-        Exception exception = assertThrows(Exception.class, () -> TestSupport.instance().invokeToolMethodReturningDto(
-            openProject,
-            tool,
-            new FilePathDTO("src/test/resources/modelfile/project/ProjectAccessorToolTest.asta"),
-            NamedElementDTO.class));
+        Exception exception = assertThrows(Exception.class, () -> {
+            TestSupport.instance().invokeToolMethodReturningDto(
+                openProject,
+                tool,
+                new FilePathDTO("src/test/resources/modelfile/project/ProjectAccessorToolTest.asta"),
+                NamedElementDTO.class);
+        });
         
         // Check that the unsaved changes were kept
         assertTrue(exception.getCause().getMessage().contains("untitled"));
@@ -294,11 +304,13 @@ public class ProjectAccessorToolTest {
         // ----------------------------------------
         // Call openProject()
         // ----------------------------------------
-        Exception exception = assertThrows(Exception.class, () -> TestSupport.instance().invokeToolMethodReturningDto(
-            openProject,
-            tool,
-            new FilePathDTO("src/test/resources/modelfile/project/ProjectAccessorToolTest.asta"),
-            NamedElementDTO.class));
+        Exception exception = assertThrows(Exception.class, () -> {
+            TestSupport.instance().invokeToolMethodReturningDto(
+                openProject,
+                tool,
+                new FilePathDTO("src/test/resources/modelfile/project/ProjectAccessorToolTest.asta"),
+                NamedElementDTO.class);
+        });
         
         // Check that the unsaved changes were kept
         assertTrue(exception.getCause().getMessage().contains("unsaved changes"));
@@ -453,6 +465,7 @@ public class ProjectAccessorToolTest {
     // Lower-casing with a Turkish or Azerbaijani default locale turns I into a dotless ı, which made "title" miss "TITLE"
     @Test
     void findNamedElementsByName_ok_ignoresCaseTheSameWayWhateverTheDefaultLocale() throws Exception {
+        // Create class
         ITransactionManager transactionManager = projectAccessor.getTransactionManager();
         transactionManager.beginTransaction();
         try {
@@ -470,6 +483,9 @@ public class ProjectAccessorToolTest {
             for (Locale locale : new Locale[] { Locale.ENGLISH, Locale.forLanguageTag("tr-TR"), Locale.forLanguageTag("az-AZ") }) {
                 Locale.setDefault(locale);
                 
+                // ----------------------------------------
+                // Call findNamedElementsByName()
+                // ----------------------------------------
                 NameIdTypeListDTO elements = TestSupport.instance().invokeToolMethodReturningDto(
                     findNamedElementsByName,
                     tool,
@@ -510,11 +526,13 @@ public class ProjectAccessorToolTest {
         // ----------------------------------------
         // Call saveProject()
         // ----------------------------------------
-        assertThrows(Exception.class, () -> TestSupport.instance().invokeToolMethodReturningDto(
-            saveProject,
-            tool,
-            inputDTO,
-            ProjectPathDTO.class));
+        assertThrows(Exception.class, () -> {
+            TestSupport.instance().invokeToolMethodReturningDto(
+                saveProject,
+                tool,
+                inputDTO,
+                ProjectPathDTO.class);
+        });
         
         // Check that the project file was not written
         assertEquals(lastModifiedBefore, projectFile.lastModified());
@@ -531,11 +549,13 @@ public class ProjectAccessorToolTest {
         // ----------------------------------------
         // Call saveProject()
         // ----------------------------------------
-        assertThrows(Exception.class, () -> TestSupport.instance().invokeToolMethodReturningDto(
-            saveProject,
-            tool,
-            inputDTO,
-            ProjectPathDTO.class));
+        assertThrows(Exception.class, () -> {
+            TestSupport.instance().invokeToolMethodReturningDto(
+                saveProject,
+                tool,
+                inputDTO,
+                ProjectPathDTO.class);
+        });
         
         // Check that the unsaved changes were kept
         assertUnsavedChangesKept("no_title");
@@ -553,11 +573,13 @@ public class ProjectAccessorToolTest {
         // ----------------------------------------
         // Call saveProject()
         // ----------------------------------------
-        assertThrows(Exception.class, () -> TestSupport.instance().invokeToolMethodReturningDto(
-            saveProject,
-            tool,
-            inputDTO,
-            ProjectPathDTO.class));
+        assertThrows(Exception.class, () -> {
+            TestSupport.instance().invokeToolMethodReturningDto(
+                saveProject,
+                tool,
+                inputDTO,
+                ProjectPathDTO.class);
+        });
     }
     
     @Test
@@ -569,11 +591,13 @@ public class ProjectAccessorToolTest {
             // ----------------------------------------
             // Call saveProjectAs()
             // ----------------------------------------
-            Exception exception = assertThrows(Exception.class, () -> TestSupport.instance().invokeToolMethodReturningDto(
-                saveProjectAs,
-                tool,
-                new FilePathDTO(relativePath),
-                ProjectPathDTO.class));
+            Exception exception = assertThrows(Exception.class, () -> {
+                TestSupport.instance().invokeToolMethodReturningDto(
+                    saveProjectAs,
+                    tool,
+                    new FilePathDTO(relativePath),
+                    ProjectPathDTO.class);
+            });
             
             // Astah would resolve it against its own folder (usually its install folder), not the agent's
             assertEquals("The specified file path is not an absolute path: " + relativePath + ". Specify the absolute path, e.g., C:\\work\\model.asta.",
@@ -646,11 +670,13 @@ public class ProjectAccessorToolTest {
         // ----------------------------------------
         // Call saveProjectAs()
         // ----------------------------------------
-        Exception exception = assertThrows(Exception.class, () -> TestSupport.instance().invokeToolMethodReturningDto(
-            saveProjectAs,
-            tool,
-            inputDTO,
-            ProjectPathDTO.class));
+        Exception exception = assertThrows(Exception.class, () -> {
+            TestSupport.instance().invokeToolMethodReturningDto(
+                saveProjectAs,
+                tool,
+                inputDTO,
+                ProjectPathDTO.class);
+        });
         
         // Check that nothing was written
         assertInstanceOf(IllegalArgumentException.class, exception.getCause());
@@ -667,11 +693,13 @@ public class ProjectAccessorToolTest {
         // ----------------------------------------
         // Call saveProjectAs()
         // ----------------------------------------
-        Exception exception = assertThrows(Exception.class, () -> TestSupport.instance().invokeToolMethodReturningDto(
-            saveProjectAs,
-            tool,
-            inputDTO,
-            ProjectPathDTO.class));
+        Exception exception = assertThrows(Exception.class, () -> {
+            TestSupport.instance().invokeToolMethodReturningDto(
+                saveProjectAs,
+                tool,
+                inputDTO,
+                ProjectPathDTO.class);
+        });
         
         assertTrue(exception.getCause().getMessage().contains("not a valid Astah project file"));
     }
@@ -688,11 +716,13 @@ public class ProjectAccessorToolTest {
         // ----------------------------------------
         // Call saveProjectAs()
         // ----------------------------------------
-        Exception exception = assertThrows(Exception.class, () -> TestSupport.instance().invokeToolMethodReturningDto(
-            saveProjectAs,
-            tool,
-            inputDTO,
-            ProjectPathDTO.class));
+        Exception exception = assertThrows(Exception.class, () -> {
+            TestSupport.instance().invokeToolMethodReturningDto(
+                saveProjectAs,
+                tool,
+                inputDTO,
+                ProjectPathDTO.class);
+        });
         
         assertTrue(exception.getCause().getMessage().contains("This tool does not overwrite an existing file"));
         assertEquals(0, targetFile.length());
@@ -744,29 +774,45 @@ public class ProjectAccessorToolTest {
     
     @Test
     void getProjectPath_ok_returnsEmptyStringForUnsavedProject() throws Exception {
+        // Create project
         projectAccessor.close();
         projectAccessor.create();
         
+        // Create input DTO
+        NoInputDTO inputDTO = new NoInputDTO();
+        
+        // ----------------------------------------
+        // Call getProjectPath()
+        // ----------------------------------------
         ProjectPathDTO outputDTO = TestSupport.instance().invokeToolMethodReturningDto(
             getProjectPath,
             tool,
-            new NoInputDTO(),
+            inputDTO,
             ProjectPathDTO.class);
         
+        // Check output DTO
         assertNotNull(outputDTO);
         assertEquals("", outputDTO.projectPath());
     }
     
     @Test
     void getProjectPath_ng_returnsEmptyStringWhenNoProjectIsOpen() throws Exception {
+        // Close project
         projectAccessor.close();
         
+        // Create input DTO
+        NoInputDTO inputDTO = new NoInputDTO();
+        
+        // ----------------------------------------
+        // Call getProjectPath()
+        // ----------------------------------------
         ProjectPathDTO outputDTO = TestSupport.instance().invokeToolMethodReturningDto(
             getProjectPath,
             tool,
-            new NoInputDTO(),
+            inputDTO,
             ProjectPathDTO.class);
         
+        // Check output DTO
         assertNotNull(outputDTO);
         assertEquals("", outputDTO.projectPath());
     }
@@ -778,11 +824,13 @@ public class ProjectAccessorToolTest {
         // ----------------------------------------
         // Call openProject()
         // ----------------------------------------
-        Exception exception = assertThrows(Exception.class, () -> TestSupport.instance().invokeToolMethodReturningDto(
-            openProject,
-            tool,
-            new FilePathDTO(notAProject.toString()),
-            NamedElementDTO.class));
+        Exception exception = assertThrows(Exception.class, () -> {
+            TestSupport.instance().invokeToolMethodReturningDto(
+                openProject,
+                tool,
+                new FilePathDTO(notAProject.toString()),
+                NamedElementDTO.class);
+        });
         
         // The offline API throws a StreamCorruptedException ("invalid stream header: ..."), which must be kept as the cause
         Throwable failure = exception.getCause();
@@ -806,11 +854,13 @@ public class ProjectAccessorToolTest {
         // ----------------------------------------
         // Call openProject()
         // ----------------------------------------
-        Exception exception = assertThrows(Exception.class, () -> TestSupport.instance().invokeToolMethodReturningDto(
-            openProject,
-            guiLikeTool,
-            new FilePathDTO(notAProject.toString()),
-            NamedElementDTO.class));
+        Exception exception = assertThrows(Exception.class, () -> {
+            TestSupport.instance().invokeToolMethodReturningDto(
+                openProject,
+                guiLikeTool,
+                new FilePathDTO(notAProject.toString()),
+                NamedElementDTO.class);
+        });
         
         // Without the check, getProject() would have failed next with a message that does not say the open failed
         assertEquals("Failed to open project: " + notAProject + ". Astah opened no project from it, and its log ('astahLog' of 'get_info_of_logs') has the reason.",
@@ -828,11 +878,13 @@ public class ProjectAccessorToolTest {
         // ----------------------------------------
         // Call openProject()
         // ----------------------------------------
-        Exception exception = assertThrows(Exception.class, () -> TestSupport.instance().invokeToolMethodReturningDto(
-            openProject,
-            guiLikeTool,
-            new FilePathDTO(requested.toString()),
-            NamedElementDTO.class));
+        Exception exception = assertThrows(Exception.class, () -> {
+            TestSupport.instance().invokeToolMethodReturningDto(
+                openProject,
+                guiLikeTool,
+                new FilePathDTO(requested.toString()),
+                NamedElementDTO.class);
+        });
         
         // Without the check, the project left open would have been returned as the one opened
         assertEquals("Failed to open project: " + requested + ". Astah opened no project from it, and its log ('astahLog' of 'get_info_of_logs') has the reason.",
@@ -874,11 +926,13 @@ public class ProjectAccessorToolTest {
         // ----------------------------------------
         // Call saveProject()
         // ----------------------------------------
-        Exception exception = assertThrows(Exception.class, () -> TestSupport.instance().invokeToolMethodReturningDto(
-            saveProject,
-            guiLikeTool,
-            new NoInputDTO(),
-            ProjectPathDTO.class));
+        Exception exception = assertThrows(Exception.class, () -> {
+            TestSupport.instance().invokeToolMethodReturningDto(
+                saveProject,
+                guiLikeTool,
+                new NoInputDTO(),
+                ProjectPathDTO.class);
+        });
         
         // Reported as a success, the failure would have let the agent tell the user that the work was saved
         assertEquals("Failed to save the current project. It still has unsaved changes, so the file was not written. The file may be read-only or locked.",
@@ -897,11 +951,13 @@ public class ProjectAccessorToolTest {
         // ----------------------------------------
         // Call saveProjectAs()
         // ----------------------------------------
-        Exception exception = assertThrows(Exception.class, () -> TestSupport.instance().invokeToolMethodReturningDto(
-            saveProjectAs,
-            guiLikeTool,
-            new FilePathDTO(target.toString()),
-            ProjectPathDTO.class));
+        Exception exception = assertThrows(Exception.class, () -> {
+            TestSupport.instance().invokeToolMethodReturningDto(
+                saveProjectAs,
+                guiLikeTool,
+                new FilePathDTO(target.toString()),
+                ProjectPathDTO.class);
+        });
         
         // The project had no unsaved changes before, so only the missing file and the unchanged path tell that nothing was saved
         assertEquals("Failed to save the current project as: " + target + ". Astah did not write the file.",
@@ -941,11 +997,13 @@ public class ProjectAccessorToolTest {
             // ----------------------------------------
             // Call saveProject()
             // ----------------------------------------
-            Exception exception = assertThrows(Exception.class, () -> TestSupport.instance().invokeToolMethodReturningDto(
-                saveProject,
-                tool,
-                new NoInputDTO(),
-                ProjectPathDTO.class));
+            Exception exception = assertThrows(Exception.class, () -> {
+                TestSupport.instance().invokeToolMethodReturningDto(
+                    saveProject,
+                    tool,
+                    new NoInputDTO(),
+                    ProjectPathDTO.class);
+            });
             
             // Without the check, Astah would open its save dialog and leave the agent waiting for the user
             assertEquals("Failed to save the current project because its file is not writable: " + projectPath + ". The file may be read-only, or you may have no permission to write to it (e.g., a file under Program Files). Save it to a writable folder with 'save_proj_as' instead.",
@@ -971,11 +1029,13 @@ public class ProjectAccessorToolTest {
         // ----------------------------------------
         // Call saveProject()
         // ----------------------------------------
-        Exception exception = assertThrows(Exception.class, () -> TestSupport.instance().invokeToolMethodReturningDto(
-            saveProject,
-            guiLikeTool,
-            new NoInputDTO(),
-            ProjectPathDTO.class));
+        Exception exception = assertThrows(Exception.class, () -> {
+            TestSupport.instance().invokeToolMethodReturningDto(
+                saveProject,
+                guiLikeTool,
+                new NoInputDTO(),
+                ProjectPathDTO.class);
+        });
         
         // Astah throws an IOException with no message for a file it cannot write, so the exception alone tells the agent nothing it can act on
         Throwable failure = exception.getCause();
@@ -996,11 +1056,13 @@ public class ProjectAccessorToolTest {
         // ----------------------------------------
         // Call saveProjectAs()
         // ----------------------------------------
-        Exception exception = assertThrows(Exception.class, () -> TestSupport.instance().invokeToolMethodReturningDto(
-            saveProjectAs,
-            guiLikeTool,
-            new FilePathDTO(target.toString()),
-            ProjectPathDTO.class));
+        Exception exception = assertThrows(Exception.class, () -> {
+            TestSupport.instance().invokeToolMethodReturningDto(
+                saveProjectAs,
+                guiLikeTool,
+                new FilePathDTO(target.toString()),
+                ProjectPathDTO.class);
+        });
         
         // Astah throws a ProjectLockedException with no message for a folder it cannot write to, as if another program had the file open
         Throwable failure = exception.getCause();

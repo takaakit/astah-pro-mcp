@@ -16,6 +16,7 @@ import org.slf4j.LoggerFactory;
 import java.awt.Color;
 import java.awt.Graphics2D;
 import java.awt.Rectangle;
+import java.awt.geom.Rectangle2D;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.File;
@@ -34,6 +35,8 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.anyDouble;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 public class ImageCaptureSupportTest {
@@ -308,6 +311,58 @@ public class ImageCaptureSupportTest {
                 "The failure must say that the exported file could not be read: " + thrown);
     }
     
+    @Test
+    void createCroppedImageContent_ok_answersTheRequestedAreaAtFullResolution(@TempDir Path outputDir) throws Exception {
+        // A bound rectangle that starts at negative coordinates, exported at two pixels per unit
+        BufferedImage picture = noiseImage(800, 400);
+        IDiagram diagram = diagramExporting(picture);
+        when(diagram.getBoundRect()).thenReturn(new Rectangle2D.Double(-100, -50, 400, 200));
+        ImageCaptureSupport support = supportFor(diagram, outputDir);
+        
+        assertSamePixels(picture.getSubimage(100, 50, 200, 100),
+                decode(support.createCroppedImageContent(DIAGRAM_ID, -50, -25, 100, 50)));
+        // An area that touches the right and bottom edges of the diagram
+        assertSamePixels(picture.getSubimage(600, 300, 200, 100),
+                decode(support.createCroppedImageContent(DIAGRAM_ID, 200, 100, 100, 50)));
+    }
+    
+    @Test
+    void createCroppedImageContent_ng_rejectsAnAreaOutsideTheDiagramWithoutExportingIt(@TempDir Path outputDir) throws Exception {
+        IDiagram diagram = diagramExporting(noiseImage(800, 400));
+        when(diagram.getBoundRect()).thenReturn(new Rectangle2D.Double(-100, -50, 400, 200));
+        ImageCaptureSupport support = supportFor(diagram, outputDir);
+        
+        // Each one unit past one edge: the left, the top, the right and the bottom
+        for (int[] area : new int[][] {{-101, -25, 100, 50}, {-50, -51, 100, 50}, {201, 100, 100, 50}, {200, 101, 100, 50}}) {
+            Exception thrown = assertThrows(Exception.class,
+                    () -> support.createCroppedImageContent(DIAGRAM_ID, area[0], area[1], area[2], area[3]));
+            assertTrue(thrown.getMessage().contains("extends outside the diagram bounds"), thrown.getMessage());
+        }
+        // The bound rectangle alone decides it, so the export, which is most of what a crop costs, is never made
+        verify(diagram, never()).exportImage(anyString(), anyString(), anyDouble());
+    }
+    
+    @Test
+    void createCroppedImageContent_ng_rejectsAnAreaThatRoundsToNoPixel(@TempDir Path outputDir) throws Exception {
+        // A unit of the diagram is a thousandth of a pixel, so a crop one unit square maps to no pixel at all
+        IDiagram diagram = diagramExporting(noiseImage(4, 2));
+        when(diagram.getBoundRect()).thenReturn(new Rectangle2D.Double(0, 0, 4000, 2000));
+        
+        Exception thrown = assertThrows(Exception.class,
+                () -> supportFor(diagram, outputDir).createCroppedImageContent(DIAGRAM_ID, 0, 0, 1, 1));
+        assertTrue(thrown.getMessage().contains("too small to produce an image"), thrown.getMessage());
+    }
+    
+    @Test
+    void readImageRegion_ok_answersThePixelsOfTheRegionAlone(@TempDir Path dir) throws Exception {
+        BufferedImage picture = noiseImage(64, 32);
+        Path file = dir.resolve("picture.png");
+        ImageIO.write(picture, "png", file.toFile());
+        
+        assertSamePixels(picture.getSubimage(10, 5, 20, 10), ImageCaptureSupport.readImageRegion(file, new Rectangle(10, 5, 20, 10)));
+        assertSamePixels(picture.getSubimage(63, 31, 1, 1), ImageCaptureSupport.readImageRegion(file, new Rectangle(63, 31, 1, 1)));
+    }
+    
     private static ImageCaptureSupport supportFor(IDiagram diagram, Path imageOutputDir) {
         AstahProToolSupport astahProToolSupport = mock(AstahProToolSupport.class);
         when(astahProToolSupport.getDiagram(DIAGRAM_ID)).thenReturn(diagram);
@@ -425,5 +480,23 @@ public class ImageCaptureSupportTest {
         BufferedImage decoded = ImageIO.read(new ByteArrayInputStream(pngBytes));
         assertNotNull(decoded, "The encoded bytes must be a readable PNG");
         return decoded;
+    }
+    
+    private static BufferedImage decode(McpSchema.ImageContent content) throws Exception {
+        assertEquals("image/png", content.mimeType());
+        return decode(Base64.getDecoder().decode(content.data()));
+    }
+    
+    // A crop keeps full resolution, so every pixel must come out exactly as it is in the diagram image.
+    private static void assertSamePixels(BufferedImage expected, BufferedImage actual) {
+        assertEquals(expected.getWidth(), actual.getWidth(), "width");
+        assertEquals(expected.getHeight(), actual.getHeight(), "height");
+        for (int y = 0; y < expected.getHeight(); y++) {
+            for (int x = 0; x < expected.getWidth(); x++) {
+                if (expected.getRGB(x, y) != actual.getRGB(x, y)) {
+                    fail(String.format("The pixel at (%d, %d) is %08x, not %08x", x, y, actual.getRGB(x, y), expected.getRGB(x, y)));
+                }
+            }
+        }
     }
 }

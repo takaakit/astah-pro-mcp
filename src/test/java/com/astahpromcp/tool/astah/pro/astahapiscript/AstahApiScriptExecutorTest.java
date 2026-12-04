@@ -11,6 +11,7 @@ import com.change_vision.jude.api.inf.project.ProjectAccessor;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.openjdk.nashorn.api.scripting.NashornScriptEngineFactory;
 import org.slf4j.LoggerFactory;
 
 import java.nio.charset.StandardCharsets;
@@ -23,12 +24,20 @@ import static org.junit.jupiter.api.Assertions.*;
 
 public class AstahApiScriptExecutorTest {
     
-    // An astah api script reaches the whole JVM, so the script below signals through these instead of a sleep.
+    // The scripts of the timeout and interrupt tests below run on an unrestricted engine, which reaches the whole JVM.
     public static final CountDownLatch SCRIPT_RUNNING = new CountDownLatch(1);
     public static final CountDownLatch RELEASE_SCRIPT = new CountDownLatch(1);
     public static final CountDownLatch RELEASE_TIMED_OUT_SCRIPT = new CountDownLatch(1);
     
     private ProjectAccessor projectAccessor;
+    
+    // An executor on an engine without the restrictions of AstahApiScriptSandbox, for the tests of the timeout, the interrupt
+    // and the error output, whose scripts block or write in ways the restricted engine refuses.
+    private AstahApiScriptExecutor unrestrictedExecutor(long timeoutSeconds) {
+        return new AstahApiScriptExecutor(projectAccessor, timeoutSeconds,
+                AstahApiScriptExecutor.DanglingTransaction.OF_TRANSACTION_MANAGER,
+                () -> new NashornScriptEngineFactory().getScriptEngine(new String[0], AstahApiScriptExecutorTest.class.getClassLoader()));
+    }
     
     @BeforeEach
     void setUp() throws Exception {
@@ -48,7 +57,7 @@ public class AstahApiScriptExecutorTest {
     @Test
     void execute_ng_timesOutAndDoesNotLeaveAccessSuspendedWhenTheScriptStops() throws Exception {
         // A 1 second budget against a script that blocks far longer, so the timeout path is taken
-        AstahApiScriptExecutor executor = new AstahApiScriptExecutor(projectAccessor, 1);
+        AstahApiScriptExecutor executor = unrestrictedExecutor(1);
         
         AstahApiScriptExecutor.Result result = executor.execute("java.lang.Thread.sleep(30000);");
         
@@ -65,7 +74,7 @@ public class AstahApiScriptExecutorTest {
     // It is read while the script is still running: the reason lifts as soon as the abandoned thread terminates.
     @Test
     void execute_ng_suspendsAccessWithTheTimeoutAsTheReason() throws Exception {
-        AstahApiScriptExecutor executor = new AstahApiScriptExecutor(projectAccessor, 1);
+        AstahApiScriptExecutor executor = unrestrictedExecutor(1);
         
         // Keeps running through its interrupt, so that the runner outlives the timeout.
         String script = """
@@ -100,7 +109,7 @@ public class AstahApiScriptExecutorTest {
     // and it has to be in place before this call returns, while it still holds the Astah API lock.
     @Test
     void execute_ng_suspendsAccessWhenTheWaitIsInterrupted() throws Exception {
-        AstahApiScriptExecutor executor = new AstahApiScriptExecutor(projectAccessor, 60);
+        AstahApiScriptExecutor executor = unrestrictedExecutor(60);
         
         // Keeps running through its interrupt, so that the runner is still alive while the assertions run.
         String script = """
@@ -151,7 +160,27 @@ public class AstahApiScriptExecutorTest {
         assertTrue(result.ok(), "A well-behaved script should succeed: " + result.errorMessage());
         assertNull(AstahApiLock.suspensionReason(), "A successful script must not suspend Astah API access");
     }
-    
+
+    @Test
+    void execute_ok_endsEveryPrintedLineWithLf() {
+        AstahApiScriptExecutor executor = new AstahApiScriptExecutor(projectAccessor, 30);
+
+        AstahApiScriptExecutor.Result result = executor.execute("print('a'); print('b');");
+
+        assertTrue(result.ok(), result.errorMessage());
+        assertEquals("a\nb\n", result.output());
+    }
+
+    @Test
+    void execute_ok_endsEveryLineOfTheErrorOutputWithLf() {
+        AstahApiScriptExecutor executor = unrestrictedExecutor(30);
+
+        AstahApiScriptExecutor.Result result = executor.execute("context.getErrorWriter().println('e');");
+
+        assertTrue(result.ok(), result.errorMessage());
+        assertEquals("e\n", result.errorOutput());
+    }
+
     @Test
     void execute_ok_truncatesRunawayOutputAndSaysSo() {
         AstahApiScriptExecutor executor = new AstahApiScriptExecutor(projectAccessor, 30);
@@ -171,7 +200,7 @@ public class AstahApiScriptExecutorTest {
     // The error writer of the script context takes the error output of an astah api script, under the same limit as print()
     @Test
     void execute_ok_saysWhatHappenedEvenWhenTheScriptFilledItsErrorOutput() {
-        AstahApiScriptExecutor executor = new AstahApiScriptExecutor(projectAccessor, 30);
+        AstahApiScriptExecutor executor = unrestrictedExecutor(30);
         
         AstahApiScriptExecutor.Result result = executor.execute("""
                 var err = context.getErrorWriter();
@@ -226,6 +255,87 @@ public class AstahApiScriptExecutorTest {
             logger.detachAppender(captured);
             captured.stop();
         }
+    }
+    
+    @Test
+    void execute_ng_rejectsASourceAboveTheSizeLimit() {
+        AstahApiScriptExecutor executor = new AstahApiScriptExecutor(projectAccessor, 30);
+        String script = "var x = '" + "y".repeat(McpServerConfig.ASTAH_API_SCRIPT_MAX_SOURCE_BYTES) + "';";
+        
+        AstahApiScriptExecutor.Result result = executor.execute(script);
+        
+        assertFalse(result.ok());
+        assertTrue(result.errorMessage().contains("above the limit"), result.errorMessage());
+        assertNull(AstahApiLock.suspensionReason(), "A source refused before it runs must not suspend Astah API access");
+    }
+    
+    @Test
+    void execute_ok_acceptsASourceExactlyAtTheSizeLimit() {
+        AstahApiScriptExecutor executor = new AstahApiScriptExecutor(projectAccessor, 30);
+        // An opening quote, the body, and a closing quote with a semicolon
+        String script = "'" + "y".repeat(McpServerConfig.ASTAH_API_SCRIPT_MAX_SOURCE_BYTES - 3) + "';";
+        assertEquals(McpServerConfig.ASTAH_API_SCRIPT_MAX_SOURCE_BYTES, script.getBytes(StandardCharsets.UTF_8).length);
+        
+        AstahApiScriptExecutor.Result result = executor.execute(script);
+        
+        assertTrue(result.ok(), result.errorMessage());
+    }
+    
+    @Test
+    void execute_ng_countsTheSourceInUtf8Bytes() {
+        AstahApiScriptExecutor executor = new AstahApiScriptExecutor(projectAccessor, 30);
+        // Fewer characters than the limit, but three bytes each in UTF-8
+        String script = "'" + "あ".repeat(McpServerConfig.ASTAH_API_SCRIPT_MAX_SOURCE_BYTES / 3) + "';";
+        assertTrue(script.length() < McpServerConfig.ASTAH_API_SCRIPT_MAX_SOURCE_BYTES);
+        assertTrue(script.getBytes(StandardCharsets.UTF_8).length > McpServerConfig.ASTAH_API_SCRIPT_MAX_SOURCE_BYTES);
+        
+        AstahApiScriptExecutor.Result result = executor.execute(script);
+        
+        assertFalse(result.ok());
+        assertTrue(result.errorMessage().contains("above the limit"), result.errorMessage());
+    }
+    
+    // A transaction that stays open and refuses to be aborted, which the real TransactionManager cannot be made to do on demand
+    private static final AstahApiScriptExecutor.DanglingTransaction UNABORTABLE = new AstahApiScriptExecutor.DanglingTransaction() {
+        @Override
+        public boolean isOpen() {
+            return true;
+        }
+        
+        @Override
+        public void abort() {
+            throw new IllegalStateException("abort refused for the test");
+        }
+    };
+    
+    @Test
+    void execute_ng_failsAFinishedScriptWhoseTransactionCannotBeAborted() {
+        AstahApiScriptExecutor executor = new AstahApiScriptExecutor(projectAccessor, 30, UNABORTABLE);
+        
+        AstahApiScriptExecutor.Result result = executor.execute("print('edited'); 'done';");
+        
+        assertFalse(result.ok(), "A run whose transaction is still open must not be reported as a success");
+        assertTrue(result.errorMessage().startsWith(
+                "The astah api script finished. The transaction the astah api script left open could not be aborted ("),
+                result.errorMessage());
+        assertTrue(result.errorMessage().contains("abort refused for the test"), result.errorMessage());
+        // Running it again could apply the changes of the transactions it ended itself twice
+        assertTrue(result.errorMessage().endsWith("Check the model before running the script again."), result.errorMessage());
+        assertTrue(result.output().contains("edited"), result.output());
+        assertTrue(result.errorOutput().contains("Failed to abort a transaction left open by the astah api script"), result.errorOutput());
+    }
+    
+    @Test
+    void execute_ng_saysTheAbortFailedAfterTheScriptsOwnError() {
+        AstahApiScriptExecutor executor = new AstahApiScriptExecutor(projectAccessor, 30, UNABORTABLE);
+        
+        AstahApiScriptExecutor.Result result = executor.execute("var a = 1;\nthrow new Error('broke on purpose');");
+        
+        assertFalse(result.ok());
+        assertEquals(2, result.errorLine(), "The line of the script's own error is kept");
+        assertTrue(result.errorMessage().contains("broke on purpose"), result.errorMessage());
+        assertTrue(result.errorMessage().contains("could not be aborted"), result.errorMessage());
+        assertTrue(result.errorMessage().endsWith("Check the model before running the script again."), result.errorMessage());
     }
     
     private static boolean awaitAccessRestored(long timeout, TimeUnit unit) throws InterruptedException {

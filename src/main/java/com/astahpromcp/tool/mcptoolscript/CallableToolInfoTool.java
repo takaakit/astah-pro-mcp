@@ -17,6 +17,8 @@ import lombok.extern.slf4j.Slf4j;
 
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -36,6 +38,8 @@ public class CallableToolInfoTool implements ToolProvider {
     private final int chunkMaxBytes;
     
     private Listing listing;
+    
+    private SharedResultDefinitions sharedResultDefinitions;
     
     public CallableToolInfoTool(AstahToolRegistry registry) {
         this(() -> registry);
@@ -68,6 +72,14 @@ public class CallableToolInfoTool implements ToolProvider {
         return listing;
     }
     
+    // Worked out on the first call and kept, for the same reason as the listing
+    private synchronized SharedResultDefinitions sharedResultDefinitions() {
+        if (sharedResultDefinitions == null) {
+            sharedResultDefinitions = SharedResultDefinitions.of(registry.get().mcpToolScriptCallableDefinitions());
+        }
+        return sharedResultDefinitions;
+    }
+    
     @Override
     public List<ToolDefinition> createToolDefinitions() {
         return List.of(
@@ -80,7 +92,7 @@ public class CallableToolInfoTool implements ToolProvider {
             
             ToolSupport.toolDefinitionReturningDto(
                 "get_info_of_tools_callable_from_mcp_tool_script",
-                "Return the name, the description and the JSON schemas of the arguments and of the result of the named tool functions, so that you can call them from 'run_mcp_tool_script' as tools.<name>({ ... }) with the right arguments. Find the names in the chunks of 'get_chunk_of_tools_callable_from_mcp_tool_script' first.",
+                "Return the name, the description and the JSON schemas of the arguments and of the result of the named tool functions, so that you can call them from 'run_mcp_tool_script' as tools.<name>({ ... }) with the right arguments. Find the names in the chunks of 'get_chunk_of_tools_callable_from_mcp_tool_script' first. The result schemas share the definitions in '$defs' of the answer.",
                 this::getInfoOfCallableTools,
                 CallableToolNamesDTO.class,
                 CallableToolInfoListDTO.class)
@@ -105,8 +117,10 @@ public class CallableToolInfoTool implements ToolProvider {
     private CallableToolInfoListDTO getInfoOfCallableTools(CallableToolNamesDTO param) throws Exception {
         Set<String> names = requestedNames(param.toolNames());
         AstahToolRegistry registry = this.registry.get();
+        SharedResultDefinitions shared = sharedResultDefinitions();
         
         List<CallableToolInfoDTO> tools = new ArrayList<>();
+        Map<String, Object> definitions = new LinkedHashMap<>();
         List<String> problems = new ArrayList<>();
         int responseBytes = 0;
         
@@ -117,8 +131,13 @@ public class CallableToolInfoTool implements ToolProvider {
                 continue;
             }
             
-            CallableToolInfoDTO info = toInfo(registry.find(name).toolSchema());
-            int infoBytes = JsonSupport.OBJ_MAPPER.writeValueAsString(info).getBytes(StandardCharsets.UTF_8).length;
+            SharedResultDefinitions.Split split = shared.splitOf(name);
+            CallableToolInfoDTO info = toInfo(registry.find(name).toolSchema(), split.outputSchema());
+            
+            // A shared definition takes room only the first time the answer carries it
+            Map<String, Object> added = new LinkedHashMap<>(split.definitions());
+            added.keySet().removeAll(definitions.keySet());
+            int infoBytes = bytesOf(info) + (added.isEmpty() ? 0 : bytesOf(added));
             
             // The result schema alone runs to several kilobytes for many tool functions, so a request at the name limit can still outgrow one answer.
             if (!tools.isEmpty() && responseBytes + infoBytes > McpServerConfig.CALLABLE_TOOL_INFO_MAX_RESULT_BYTES) {
@@ -127,6 +146,7 @@ public class CallableToolInfoTool implements ToolProvider {
             }
             
             tools.add(info);
+            definitions.putAll(added);
             responseBytes += infoBytes;
         }
         
@@ -135,7 +155,7 @@ public class CallableToolInfoTool implements ToolProvider {
             throw new IllegalArgumentException("None of the names could be described. " + String.join(" ", problems));
         }
         
-        return new CallableToolInfoListDTO(List.copyOf(tools), List.copyOf(problems));
+        return new CallableToolInfoListDTO(Collections.unmodifiableMap(definitions), List.copyOf(tools), List.copyOf(problems));
     }
     
     private static List<List<CallableToolSummaryDTO>> splitIntoChunks(List<CallableToolSummaryDTO> summaries, int maxBytes) {
@@ -198,12 +218,16 @@ public class CallableToolInfoTool implements ToolProvider {
     
     // The schemas go in as JSON objects, not as JSON text: text would escape every quote in them, which only adds to the answer
     // An empty object stands for a schema the tool function does not declare
-    private static CallableToolInfoDTO toInfo(McpSchema.Tool schema) {
+    private static CallableToolInfoDTO toInfo(McpSchema.Tool schema, Map<String, Object> outputSchema) {
         return new CallableToolInfoDTO(
                 schema.name(),
                 nullToEmpty(schema.description()),
                 emptyIfNull(schema.inputSchema()),
-                emptyIfNull(schema.outputSchema()));
+                outputSchema);
+    }
+    
+    private static int bytesOf(Object value) {
+        return JsonSupport.OBJ_MAPPER.writeValueAsString(value).getBytes(StandardCharsets.UTF_8).length;
     }
     
     // A tool function that takes no arguments declares no properties at all, and gets an empty list

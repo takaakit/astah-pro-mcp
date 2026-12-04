@@ -423,10 +423,12 @@ public class StateMachineDiagramEditorToolTest {
             IStateMachineDiagram.class,
             "Statemachine Diagram0");
         
-        // Get target and parent node presentations
+        // Get target node presentation
         INodePresentation targetNodePresentation = (INodePresentation) TestSupport.instance().getPresentationByTypeAndLabel(
             "State",
             "State1");
+        
+        // Get parent node presentation
         INodePresentation parentNodePresentation = (INodePresentation) TestSupport.instance().getPresentationByTypeAndLabel(
             "State",
             "State2");

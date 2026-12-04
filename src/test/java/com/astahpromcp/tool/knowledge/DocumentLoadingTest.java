@@ -23,12 +23,15 @@ import java.util.concurrent.atomic.AtomicReference;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.mock;
 
-// A reference document read from a PDF is fetched and converted once per build, and once at a time however many calls ask for it
+// A reference document read from a PDF is fetched and converted once per build, and once at a time however many calls ask for it, and only the pages it names reach the client
 public class DocumentLoadingTest {
     
     private static final Map<String, Object> OCL_SPEC = Map.of("documentType", "ocl_spec");
     
     private static final String PAGE_TEXT = "Object Constraint Language page";
+    
+    // On the pages before the first page the OCL specification names, which the tool must leave out
+    private static final String FRONT_MATTER_TEXT = "Table of contents page";
     
     private static final long WAIT_SECONDS = 30;
     
@@ -64,7 +67,7 @@ public class DocumentLoadingTest {
                 throw failure;
             }
             try {
-                return PdfConversionTest.documentBytes(PAGE_TEXT);
+                return PdfConversionTest.documentBytes(oclPageTexts());
             } catch (Exception e) {
                 throw new IOException(e);
             }
@@ -73,6 +76,16 @@ public class DocumentLoadingTest {
         private void release() {
             released.countDown();
         }
+    }
+    
+    // One text per page, up to the first page the OCL specification names: that page holds PAGE_TEXT and the pages before it FRONT_MATTER_TEXT
+    private static String[] oclPageTexts() {
+        List<DocumentSource.PageRange> pages = ((DocumentSource.Pdf) DocumentType.OCL_SPEC.source()).pages();
+        int first = pages.isEmpty() ? 1 : pages.getFirst().first();
+        String[] texts = new String[first];
+        Arrays.fill(texts, 0, first - 1, FRONT_MATTER_TEXT);
+        texts[first - 1] = PAGE_TEXT;
+        return texts;
     }
     
     private DocumentTool tool(String session, ConvertedDocumentCache cache, PdfSource pdfSource) throws IOException {
@@ -122,6 +135,16 @@ public class DocumentLoadingTest {
             Thread.sleep(10);
         }
         fail("The second call neither waited for the load under way nor fetched the document");
+    }
+    
+    @Test
+    void getInfo_ok_returnsOnlyThePagesTheDocumentNames() throws Exception {
+        McpSchema.CallToolResult result = callInfoTool(tool("session", ConvertedDocumentCache.disabled(), new PdfSource(false)));
+        
+        assertFalse(failed(result), () -> String.valueOf(result.content()));
+        String content = String.valueOf(result.structuredContent());
+        assertTrue(content.contains(PAGE_TEXT), content);
+        assertFalse(content.contains(FRONT_MATTER_TEXT), () -> "A page the document does not name reached the client: " + content);
     }
     
     @Test

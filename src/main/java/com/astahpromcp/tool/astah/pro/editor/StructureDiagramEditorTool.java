@@ -125,8 +125,8 @@ public class StructureDiagramEditorTool extends AstahToolProvider {
     private Pair<LinkPresentationDTO, List<McpSchema.Content>> createLinkPresentation(NewLinkPresentationDTO param) throws Exception {
         IDiagram astahStructureDiagram = astahProToolSupport.getDiagram(param.targetDiagramId());
         IElement astahElement = astahProToolSupport.getElement(param.targetElementId());
-        INodePresentation astahSourceNode = astahProToolSupport.getNodePresentation(param.sourceNodePresentationId());
-        INodePresentation astahTargetNode = astahProToolSupport.getNodePresentation(param.targetNodePresentationId());
+        INodePresentation astahSourceNode = astahProToolSupport.getNodePresentationOnTargetDiagram(param.sourceNodePresentationId(), "source node presentation", astahStructureDiagram);
+        INodePresentation astahTargetNode = astahProToolSupport.getNodePresentationOnTargetDiagram(param.targetNodePresentationId(), "target node presentation", astahStructureDiagram);
         
         StructureDiagramEditor structureDiagramEditor;
         try {
@@ -150,8 +150,8 @@ public class StructureDiagramEditorTool extends AstahToolProvider {
     
     private Pair<LinkPresentationDTO, List<McpSchema.Content>> createNestingLinkPresentation(NewNestingLinkPresentationDTO param) throws Exception {
         IDiagram astahStructureDiagram = astahProToolSupport.getDiagram(param.targetDiagramId());
-        INodePresentation astahParentNode = astahProToolSupport.getNodePresentation(param.parentNodePresentationId());
-        INodePresentation astahChildNode = astahProToolSupport.getNodePresentation(param.childNodePresentationId());
+        INodePresentation astahParentNode = astahProToolSupport.getNodePresentationOnTargetDiagram(param.parentNodePresentationId(), "parent node presentation", astahStructureDiagram);
+        INodePresentation astahChildNode = astahProToolSupport.getNodePresentationOnTargetDiagram(param.childNodePresentationId(), "child node presentation", astahStructureDiagram);
         
         StructureDiagramEditor structureDiagramEditor;
         try {

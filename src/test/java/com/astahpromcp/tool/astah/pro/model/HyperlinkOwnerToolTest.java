@@ -23,7 +23,6 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.util.Arrays;
 
@@ -192,12 +191,13 @@ public class HyperlinkOwnerToolTest {
         // ----------------------------------------
         // Call addUrlHyperlinkToNamedElement()
         // ----------------------------------------
-        assertThrows(Exception.class, () ->
+        assertThrows(Exception.class, () -> {
             TestSupport.instance().invokeToolMethodReturningDto(
                 addUrlHyperlinkToNamedElement,
                 tool,
                 inputDTO,
-                NamedElementDTO.class));
+                NamedElementDTO.class);
+        });
     }
     
     @Test
@@ -295,17 +295,18 @@ public class HyperlinkOwnerToolTest {
             // ----------------------------------------
             // Call addFilePathHyperlinkToNamedElement()
             // ----------------------------------------
-            InvocationTargetException thrown = assertThrows(InvocationTargetException.class, () ->
+            Exception exception = assertThrows(Exception.class, () -> {
                 TestSupport.instance().invokeToolMethodReturningDto(
                     addFilePathHyperlinkToNamedElement,
                     tool,
                     inputDTO,
-                    NamedElementDTO.class));
+                    NamedElementDTO.class);
+            });
             
             // Check that the error names the argument and quotes its value, so that an empty one can be told apart
-            IllegalArgumentException cause = assertInstanceOf(IllegalArgumentException.class, thrown.getCause());
-            assertTrue(cause.getMessage().startsWith("filePath"), cause.getMessage());
-            assertTrue(cause.getMessage().endsWith(filePath == null ? "null" : "\"" + filePath + "\""), cause.getMessage());
+            assertInstanceOf(IllegalArgumentException.class, exception.getCause());
+            assertTrue(exception.getCause().getMessage().startsWith("filePath"), exception.getCause().getMessage());
+            assertTrue(exception.getCause().getMessage().endsWith(filePath == null ? "null" : "\"" + filePath + "\""), exception.getCause().getMessage());
         }
         
         // Check that no file path hyperlink was added
@@ -320,7 +321,7 @@ public class HyperlinkOwnerToolTest {
             IClass.class,
             "Foo");
         
-        // Get element to link
+        // Get element
         INamedElement elementToLink = (INamedElement) TestSupport.instance().getNamedElementByClassAndName(
             IClass.class,
             "Baz");
@@ -556,7 +557,7 @@ public class HyperlinkOwnerToolTest {
             "https://example.com/node-test",
             "Node URL comment");
         
-        // Get a model element of the node presentation
+        // Get model element
         IHyperlinkOwner urlHyperlinkOwner = (IHyperlinkOwner) nodePresentation.getModel();
         
         // Check URL hyperlinks before adding
@@ -598,12 +599,13 @@ public class HyperlinkOwnerToolTest {
         // ----------------------------------------
         // Call addUrlHyperlinkToNodePresentation()
         // ----------------------------------------
-        assertThrows(Exception.class, () ->
+        assertThrows(Exception.class, () -> {
             TestSupport.instance().invokeToolMethodReturningDto(
                 addUrlHyperlinkToNodePresentation,
                 tool,
                 inputDTO,
-                NodePresentationDTO.class));
+                NodePresentationDTO.class);
+        });
     }
     
     @Test
@@ -619,7 +621,7 @@ public class HyperlinkOwnerToolTest {
             "C:\\data\\node-file.txt",
             "Node file link comment");
         
-        // Get a model element of the node presentation
+        // Get model element
         IHyperlinkOwner fileHyperlinkOwner = (IHyperlinkOwner) nodePresentation.getModel();
         
         // Check file path hyperlinks before adding
@@ -652,7 +654,7 @@ public class HyperlinkOwnerToolTest {
             "State",
             "Quux");
         
-        // Get a model element of the node presentation
+        // Get model element
         IHyperlinkOwner fileHyperlinkOwner = (IHyperlinkOwner) nodePresentation.getModel();
         
         long fileHyperlinkCountBefore = Arrays.stream(fileHyperlinkOwner.getHyperlinks()).filter(IHyperlink::isFile).count();
@@ -668,17 +670,18 @@ public class HyperlinkOwnerToolTest {
             // ----------------------------------------
             // Call addFilePathHyperlinkToNodePresentation()
             // ----------------------------------------
-            InvocationTargetException thrown = assertThrows(InvocationTargetException.class, () ->
+            Exception exception = assertThrows(Exception.class, () -> {
                 TestSupport.instance().invokeToolMethodReturningDto(
                     addFilePathHyperlinkToNodePresentation,
                     tool,
                     inputDTO,
-                    NodePresentationDTO.class));
+                    NodePresentationDTO.class);
+            });
             
             // Check that the error names the argument and quotes its value, so that an empty one can be told apart
-            IllegalArgumentException cause = assertInstanceOf(IllegalArgumentException.class, thrown.getCause());
-            assertTrue(cause.getMessage().startsWith("filePath"), cause.getMessage());
-            assertTrue(cause.getMessage().endsWith(filePath == null ? "null" : "\"" + filePath + "\""), cause.getMessage());
+            assertInstanceOf(IllegalArgumentException.class, exception.getCause());
+            assertTrue(exception.getCause().getMessage().startsWith("filePath"), exception.getCause().getMessage());
+            assertTrue(exception.getCause().getMessage().endsWith(filePath == null ? "null" : "\"" + filePath + "\""), exception.getCause().getMessage());
         }
         
         // Check that no file path hyperlink was added
@@ -693,7 +696,7 @@ public class HyperlinkOwnerToolTest {
             "State",
             "Quux");
         
-        // Get element to link
+        // Get element
         INamedElement elementToLink = (INamedElement) TestSupport.instance().getNamedElementByClassAndName(
             IClass.class,
             "Baz");
@@ -704,7 +707,7 @@ public class HyperlinkOwnerToolTest {
             elementToLink.getId(),
             "Node element link comment");
         
-        // Get a model element of the node presentation
+        // Get model element
         IHyperlinkOwner elemHyperlinkOwner = (IHyperlinkOwner) targetNodePresentation.getModel();
         
         // Check named element hyperlinks before adding
@@ -740,7 +743,7 @@ public class HyperlinkOwnerToolTest {
         // Create input DTO
         IdDTO removeInputDTO = new IdDTO(nodePresentation.getID());
         
-        // Get a model element of the node presentation
+        // Get model element
         IHyperlinkOwner removeUrlOwner = (IHyperlinkOwner) nodePresentation.getModel();
         
         // Check URL hyperlinks before removing
@@ -775,7 +778,7 @@ public class HyperlinkOwnerToolTest {
         // Create input DTO
         IdDTO removeInputDTO = new IdDTO(nodePresentation.getID());
         
-        // Get a model element of the node presentation
+        // Get model element
         IHyperlinkOwner removeFileOwner = (IHyperlinkOwner) nodePresentation.getModel();
         
         // Check file path hyperlinks before removing
@@ -810,7 +813,7 @@ public class HyperlinkOwnerToolTest {
         // Create input DTO
         IdDTO removeInputDTO = new IdDTO(nodePresentation.getID());
         
-        // Get a model element of the node presentation
+        // Get model element
         IHyperlinkOwner removeElemOwner = (IHyperlinkOwner) nodePresentation.getModel();
         
         // Check named element hyperlinks before removing

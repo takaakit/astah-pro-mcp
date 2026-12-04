@@ -30,7 +30,7 @@ public class ImageCaptureTool implements ToolProvider {
         return List.of(
             ToolSupport.toolDefinitionReturningContents(
                 "capture_dgm_img",
-                "Capture a PNG image of the specified area within the specified diagram (specified by ID). The MCP client (you) can use this tool to get a diagram image and understand its contents, whether you want to review the drawing itself or check it after making edits. If the image of the full diagram has too low a resolution to recognize the drawing details, you can obtain a higher-resolution image by specifying the top left, top right, bottom left, or bottom right area.",
+                "Capture a PNG image of the specified area within the specified diagram (specified by ID). The MCP client (you) can use this tool to get a diagram image and understand its contents, whether you want to review the drawing itself or check it after making edits. If the image of the full diagram has too low a resolution to recognize the drawing details, you can obtain a higher-resolution image by specifying the top left, top right, bottom left, or bottom right area. To read small text, crop the part you need with 'crop_dgm_img', which keeps the full resolution.",
                 this::captureDiagramImage,
                 DiagramWithImageRegionDTO.class),
             

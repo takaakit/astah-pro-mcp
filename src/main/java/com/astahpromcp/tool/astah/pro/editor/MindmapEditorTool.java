@@ -162,9 +162,15 @@ public class MindmapEditorTool extends AstahToolProvider {
         return DiagramDTOAssembler.toDTO(createdAstahMindmapDiagram);
     }
     
+    // A topic on the target mind map diagram. MindmapEditor edits the mind map a topic is on, whichever diagram setDiagram() was given,
+    // so a topic of another mind map would be changed while the call reported the target one.
+    private INodePresentation getTopicOnTargetDiagram(String id, String role, IMindMapDiagram astahMindMapDiagram) {
+        return astahProToolSupport.getNodePresentationOnTargetDiagram(id, role, astahMindMapDiagram, Type.TOPIC.typeName);
+    }
+
     private Pair<NodePresentationDTO, List<McpSchema.Content>> changeToFloatingTopic(ChangeToFloatingTopicDTO param) throws Exception {
         IMindMapDiagram astahMindMapDiagram = astahProToolSupport.getMindMapDiagram(param.targetDiagramId());
-        INodePresentation astahTopic = astahProToolSupport.getNodePresentation(param.targetTopicId());
+        INodePresentation astahTopic = getTopicOnTargetDiagram(param.targetTopicId(), "target topic", astahMindMapDiagram);
         
         mindmapEditor.setDiagram(astahMindMapDiagram);
         
@@ -202,12 +208,7 @@ public class MindmapEditorTool extends AstahToolProvider {
     private Pair<NodePresentationDTO, List<McpSchema.Content>> createTopic(NewTopicDTO param) throws Exception {
         IMindMapDiagram astahMindMapDiagram = astahProToolSupport.getMindMapDiagram(param.targetDiagramId());
         
-        INodePresentation astahParentTopic = astahProToolSupport.getNodePresentation(param.parentTopicId());
-        if (!Type.TOPIC.matches(astahParentTopic.getType()) || !astahMindMapDiagram.equals(astahParentTopic.getDiagram())) {
-            throw new IllegalArgumentException(String.format(
-                "The parent topic must be a topic on the target mind map diagram (actual type: %s, actual diagram: %s).",
-                astahParentTopic.getType(), astahParentTopic.getDiagram().getName()));
-        }
+        INodePresentation astahParentTopic = getTopicOnTargetDiagram(param.parentTopicId(), "parent topic", astahMindMapDiagram);
         
         mindmapEditor.setDiagram(astahMindMapDiagram);
         
@@ -224,8 +225,8 @@ public class MindmapEditorTool extends AstahToolProvider {
     
     private Pair<LinkPresentationDTO, List<McpSchema.Content>> createTopicLink(NewLinkBetweenTopicsDTO param) throws Exception {
         IMindMapDiagram astahMindMapDiagram = astahProToolSupport.getMindMapDiagram(param.targetDiagramId());
-        INodePresentation astahSourceTopic = astahProToolSupport.getNodePresentation(param.sourceTopicId());
-        INodePresentation astahTargetTopic = astahProToolSupport.getNodePresentation(param.targetTopicId());
+        INodePresentation astahSourceTopic = getTopicOnTargetDiagram(param.sourceTopicId(), "source topic", astahMindMapDiagram);
+        INodePresentation astahTargetTopic = getTopicOnTargetDiagram(param.targetTopicId(), "target topic", astahMindMapDiagram);
         
         mindmapEditor.setDiagram(astahMindMapDiagram);
         
@@ -242,8 +243,8 @@ public class MindmapEditorTool extends AstahToolProvider {
     
     private Pair<NodePresentationDTO, List<McpSchema.Content>> changeParentOfTopic(ChangeParentOfTopicDTO param) throws Exception {
         IMindMapDiagram astahMindMapDiagram = astahProToolSupport.getMindMapDiagram(param.targetDiagramId());
-        INodePresentation astahTargetTopic = astahProToolSupport.getNodePresentation(param.targetTopicId());
-        INodePresentation astahNewParentTopic = astahProToolSupport.getNodePresentation(param.newParentTopicId());
+        INodePresentation astahTargetTopic = getTopicOnTargetDiagram(param.targetTopicId(), "target topic", astahMindMapDiagram);
+        INodePresentation astahNewParentTopic = getTopicOnTargetDiagram(param.newParentTopicId(), "new parent topic", astahMindMapDiagram);
         
         mindmapEditor.setDiagram(astahMindMapDiagram);
         
@@ -259,9 +260,21 @@ public class MindmapEditorTool extends AstahToolProvider {
     }
     
     private Pair<NodePresentationDTO, List<McpSchema.Content>> moveTopicWithinSiblingOrder(MoveTopicWithinSiblingOrderDTO param) throws Exception {
+        if (param.newSiblingIndex() < 0) {
+            throw new IllegalArgumentException(String.format(
+                "The new sibling index must be 0 or greater: %d. An index past the last sibling moves the topic to the end.",
+                param.newSiblingIndex()));
+        }
+        
         IMindMapDiagram astahMindMapDiagram = astahProToolSupport.getMindMapDiagram(param.targetDiagramId());
-        INodePresentation astahTargetTopic = astahProToolSupport.getNodePresentation(param.targetTopicId());
+        INodePresentation astahTargetTopic = getTopicOnTargetDiagram(param.targetTopicId(), "target topic", astahMindMapDiagram);
         INodePresentation astahParentTopic = astahTargetTopic.getParent();
+        
+        if (astahParentTopic == null) {
+            throw new IllegalArgumentException(String.format(
+                "The target topic '%s' (ID: %s) has no parent topic, so it has no sibling topics to be ordered among. The root topic and floating topics have no parent topic.",
+                astahTargetTopic.getLabel(), astahTargetTopic.getID()));
+        }
         
         mindmapEditor.setDiagram(astahMindMapDiagram);
         
@@ -281,7 +294,7 @@ public class MindmapEditorTool extends AstahToolProvider {
     
     private Pair<NodePresentationDTO, List<McpSchema.Content>> insertSvgImageIntoTopic(NewSvgImageIntoTopicDTO param) throws Exception {
         IMindMapDiagram astahMindMapDiagram = astahProToolSupport.getMindMapDiagram(param.targetDiagramId());
-        INodePresentation astahTopic = astahProToolSupport.getNodePresentation(param.targetTopicId());
+        INodePresentation astahTopic = getTopicOnTargetDiagram(param.targetTopicId(), "target topic", astahMindMapDiagram);
         
         mindmapEditor.setDiagram(astahMindMapDiagram);
         
@@ -303,7 +316,7 @@ public class MindmapEditorTool extends AstahToolProvider {
     
     private Pair<NodePresentationDTO, List<McpSchema.Content>> insertPngOrJpgImageIntoTopic(NewPngOrJpgImageIntoTopicDTO param) throws Exception {
         IMindMapDiagram astahMindMapDiagram = astahProToolSupport.getMindMapDiagram(param.targetDiagramId());
-        INodePresentation astahTopic = astahProToolSupport.getNodePresentation(param.targetTopicId());
+        INodePresentation astahTopic = getTopicOnTargetDiagram(param.targetTopicId(), "target topic", astahMindMapDiagram);
         
         mindmapEditor.setDiagram(astahMindMapDiagram);
         
@@ -322,7 +335,7 @@ public class MindmapEditorTool extends AstahToolProvider {
     
     private Pair<NodePresentationDTO, List<McpSchema.Content>> deleteChildTopics(DeleteChildTopicsDTO param) throws Exception {
         IMindMapDiagram astahMindMapDiagram = astahProToolSupport.getMindMapDiagram(param.targetDiagramId());
-        INodePresentation astahTargetParentTopic = astahProToolSupport.getNodePresentation(param.targetParentTopicId());
+        INodePresentation astahTargetParentTopic = getTopicOnTargetDiagram(param.targetParentTopicId(), "target parent topic", astahMindMapDiagram);
         
         mindmapEditor.setDiagram(astahMindMapDiagram);
         
@@ -339,7 +352,7 @@ public class MindmapEditorTool extends AstahToolProvider {
     
     private Pair<NodePresentationDTO, List<McpSchema.Content>> deleteImageFromTopic(DeleteImageFromTopicDTO param) throws Exception {
         IMindMapDiagram astahMindMapDiagram = astahProToolSupport.getMindMapDiagram(param.targetDiagramId());
-        INodePresentation astahTargetTopic = astahProToolSupport.getNodePresentation(param.targetTopicId());
+        INodePresentation astahTargetTopic = getTopicOnTargetDiagram(param.targetTopicId(), "target topic", astahMindMapDiagram);
         
         mindmapEditor.setDiagram(astahMindMapDiagram);
         
@@ -356,7 +369,7 @@ public class MindmapEditorTool extends AstahToolProvider {
     
     private Pair<NodePresentationDTO, List<McpSchema.Content>> setBoundaryOfTopic(TopicWithBoundaryVisibilityDTO param) throws Exception {
         IMindMapDiagram astahMindMapDiagram = astahProToolSupport.getMindMapDiagram(param.targetDiagramId());
-        INodePresentation astahTargetTopic = astahProToolSupport.getNodePresentation(param.targetTopicId());
+        INodePresentation astahTargetTopic = getTopicOnTargetDiagram(param.targetTopicId(), "target topic", astahMindMapDiagram);
         
         boolean isRootTopic = astahTargetTopic.equals(astahMindMapDiagram.getRoot());
         boolean isFloatingTopic = Arrays.asList(astahMindMapDiagram.getFloatingTopics()).contains(astahTargetTopic);

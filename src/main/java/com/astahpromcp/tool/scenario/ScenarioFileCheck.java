@@ -24,6 +24,8 @@ final class ScenarioFileCheck {
     static final String DEVELOPED_AFTER = "After the architecture work";
 
     static final Pattern HEADING = Pattern.compile("^(#{1,6})\\s+(.+?)\\s*#*\\s*$");
+    // The line that opens a fenced code block, with the whitespace around it trimmed
+    private static final Pattern CODE_FENCE = Pattern.compile("^(`{3,}|~{3,})(.*)$");
     static final Pattern LIST_ITEM = Pattern.compile("^(\\s*)[-*+]\\s+(.*)$");
     private static final Pattern SCENARIO_ITEM = Pattern.compile("^\\s*[-*+]\\s+\\[(S-\\d+)]\\s*(.*)$");
     static final Pattern SCENARIO_ID = Pattern.compile("S-\\d+");
@@ -729,14 +731,17 @@ final class ScenarioFileCheck {
         Map<String, Section> sections = new LinkedHashMap<>();
         Set<String> repeated = new LinkedHashSet<>();
         List<String> body = null;
-        boolean inCodeBlock = false;
+        String fence = null;  // the fence that opened the code block the line is in, or null outside one
 
         for (String line : lines) {
-            if (line.trim().startsWith("```")) {
-                inCodeBlock = !inCodeBlock;
+            String trimmed = line.trim();
+            if (fence == null) {
+                fence = openingFence(trimmed);
+            } else if (closesFence(trimmed, fence)) {
+                fence = null;
             }
 
-            Matcher heading = inCodeBlock ? null : HEADING.matcher(line);
+            Matcher heading = fence != null ? null : HEADING.matcher(line);
             if (heading != null && heading.matches() && heading.group(1).length() <= level) {
                 body = null;
                 if (heading.group(1).length() == level) {
@@ -757,6 +762,21 @@ final class ScenarioFileCheck {
         }
 
         return new Sections(sections, repeated);
+    }
+
+    // The fence that the trimmed line opens a fenced code block with, or null when it opens none.
+    private static String openingFence(String trimmed) {
+        Matcher opening = CODE_FENCE.matcher(trimmed);
+        if (!opening.matches()) {
+            return null;
+        }
+        String fence = opening.group(1);
+        return fence.charAt(0) == '`' && opening.group(2).indexOf('`') >= 0 ? null : fence;
+    }
+
+    // Whether the trimmed line closes the code block that the fence opened
+    private static boolean closesFence(String trimmed, String fence) {
+        return trimmed.length() >= fence.length() && trimmed.chars().allMatch(c -> c == fence.charAt(0));
     }
 
     // The value of a "- Name: value" line of a section, or null when the section has no such line

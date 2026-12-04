@@ -65,12 +65,20 @@ public class AstahProMcpGuideToolTest {
     
     @Test
     void getGuide_ok_tellsWhenToReadEveryReferenceDocument() throws Exception {
+        // Create input DTO
+        NoInputDTO inputDTO = new NoInputDTO();
+        
+        // ----------------------------------------
+        // Call getGuide()
+        // ----------------------------------------
         GuideDTO outputDTO = TestSupport.instance().invokeToolMethodReturningDto(
             getGuide,
             tool,
-            new NoInputDTO(),
+            inputDTO,
             GuideDTO.class);
         
+        // Check output DTO
+        assertNotNull(outputDTO);
         for (DocumentType type : DocumentType.values()) {
             assertTrue(outputDTO.contents().contains("'" + type.value() + "'"),
                 "the guide does not tell when to read " + type.value());

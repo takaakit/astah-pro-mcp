@@ -460,6 +460,113 @@ public class AstahProToolSupportTest {
         assertEquals(List.of(crud), AstahProToolSupport.getRenderedInDiagrams(useCaseDiagram));
     }
     
+    @Test
+    void requireOnDiagram_ng() throws Exception {
+        // Get class diagram
+        IClassDiagram classDiagram = (IClassDiagram) TestSupport.instance().getNamedElementByClassAndName(
+            IClassDiagram.class,
+            "Class Diagram0");
+        
+        // Create a class drawn on another class diagram
+        ClassDiagramEditor classDiagramEditor = projectAccessor.getDiagramEditorFactory().getClassDiagramEditor();
+        IClassDiagram anotherClassDiagram = transactionSupport.call(() ->
+            classDiagramEditor.createClassDiagram(projectAccessor.getProject(), "Another Class Diagram"));
+        INodePresentation classNode = transactionSupport.call(() -> {
+            classDiagramEditor.setDiagram(anotherClassDiagram);
+            return classDiagramEditor.createNodePresentation(
+                basicModelEditor.createClass(projectAccessor.getProject(), "Elsewhere"),
+                new Point2D.Double(0, 0));
+        });
+        
+        // ----------------------------------------
+        // Call requireOnDiagram()
+        // ----------------------------------------
+        Exception thrown = assertThrows(IllegalArgumentException.class, () ->
+            AstahProToolSupport.requireOnDiagram(classNode, "presentation", classDiagram, "current diagram", " Open its diagram first (e.g., with the 'open_dgm' tool)."));
+        
+        // Check exception
+        assertEquals("The presentation (ID: " + classNode.getID() + ") is on the diagram 'Another Class Diagram' (ID: " + anotherClassDiagram.getId() + "), not on the current diagram 'Class Diagram0' (ID: " + classDiagram.getId() + "). Open its diagram first (e.g., with the 'open_dgm' tool).", thrown.getMessage());
+    }
+    
+    @Test
+    void getNodePresentationOnTargetDiagram_ok() throws Exception {
+        // Get class diagram
+        IClassDiagram classDiagram = (IClassDiagram) TestSupport.instance().getNamedElementByClassAndName(
+            IClassDiagram.class,
+            "Class Diagram0");
+        
+        // Get node presentation
+        INodePresentation nodePresentation = (INodePresentation) TestSupport.instance().getPresentationByTypeAndLabel(
+            "Class",
+            "Foo");
+        
+        // ----------------------------------------
+        // Call getNodePresentationOnTargetDiagram()
+        // ----------------------------------------
+        INodePresentation found = astahProToolSupport.getNodePresentationOnTargetDiagram(nodePresentation.getID(), "source node presentation", classDiagram, "Class");
+        
+        // Check element
+        assertNotNull(found);
+        assertEquals(nodePresentation.getID(), found.getID());
+    }
+    
+    @Test
+    void getNodePresentationOnTargetDiagram_ng_nodeOnAnotherDiagram() throws Exception {
+        // Get class diagram
+        IClassDiagram classDiagram = (IClassDiagram) TestSupport.instance().getNamedElementByClassAndName(
+            IClassDiagram.class,
+            "Class Diagram0");
+        
+        // Create a class drawn on another class diagram
+        ClassDiagramEditor classDiagramEditor = projectAccessor.getDiagramEditorFactory().getClassDiagramEditor();
+        IClassDiagram anotherClassDiagram = transactionSupport.call(() ->
+            classDiagramEditor.createClassDiagram(projectAccessor.getProject(), "Another Class Diagram"));
+        INodePresentation classNode = transactionSupport.call(() -> {
+            classDiagramEditor.setDiagram(anotherClassDiagram);
+            return classDiagramEditor.createNodePresentation(
+                basicModelEditor.createClass(projectAccessor.getProject(), "Elsewhere"),
+                new Point2D.Double(0, 0));
+        });
+        
+        // ----------------------------------------
+        // Call getNodePresentationOnTargetDiagram()
+        // ----------------------------------------
+        Exception thrown = assertThrows(IllegalArgumentException.class, () ->
+            astahProToolSupport.getNodePresentationOnTargetDiagram(classNode.getID(), "source node presentation", classDiagram));
+        
+        // Check exception
+        assertEquals("The source node presentation (ID: " + classNode.getID() + ") is on the diagram 'Another Class Diagram' (ID: " + anotherClassDiagram.getId() + "), not on the target diagram 'Class Diagram0' (ID: " + classDiagram.getId() + "). Pass a presentation drawn on the target diagram, or the ID of the diagram it is drawn on as the target diagram.", thrown.getMessage());
+    }
+    
+    @Test
+    void getNodePresentationOnTargetDiagram_ng_classNodeOnAnotherDiagram() throws Exception {
+        // Get class diagram
+        IClassDiagram classDiagram = (IClassDiagram) TestSupport.instance().getNamedElementByClassAndName(
+            IClassDiagram.class,
+            "Class Diagram0");
+        
+        // Create a class drawn on another class diagram
+        ClassDiagramEditor classDiagramEditor = projectAccessor.getDiagramEditorFactory().getClassDiagramEditor();
+        IClassDiagram anotherClassDiagram = transactionSupport.call(() ->
+            classDiagramEditor.createClassDiagram(projectAccessor.getProject(), "Another Class Diagram"));
+        INodePresentation classNode = transactionSupport.call(() -> {
+            classDiagramEditor.setDiagram(anotherClassDiagram);
+            return classDiagramEditor.createNodePresentation(
+                basicModelEditor.createClass(projectAccessor.getProject(), "Elsewhere"),
+                new Point2D.Double(0, 0));
+        });
+        
+        // ----------------------------------------
+        // Call getNodePresentationOnTargetDiagram()
+        // ----------------------------------------
+        // The node is neither a topic nor on the target diagram, and its type is what is reported
+        Exception thrown = assertThrows(IllegalArgumentException.class, () ->
+            astahProToolSupport.getNodePresentationOnTargetDiagram(classNode.getID(), "target topic", classDiagram, "Topic"));
+        
+        // Check exception
+        assertEquals("The target topic (ID: " + classNode.getID() + ") must be one of the following node presentation types: Topic (actual type: Class).", thrown.getMessage());
+    }
+    
     private IClass getPrimitiveTypeByName(String name) throws Exception {
         for (IClass primitiveType : astahProToolSupport.getPrimitiveTypes()) {
             if (name.equals(primitiveType.getName())) {

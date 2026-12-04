@@ -108,6 +108,7 @@ public class DiagramLayoutLintTool extends AstahToolProvider {
             AstahElementType.STATE_MACHINE_DIAGRAM,
             EnumSet.of(
                 Type.INITIAL_PSEUDOSTATE,
+                Type.STATE,
                 Type.FINAL_STATE,
                 Type.JUNCTION_PSEUDOSTATE,
                 Type.CHOICE_PSEUDOSTATE,
@@ -154,7 +155,7 @@ public class DiagramLayoutLintTool extends AstahToolProvider {
         return List.of(
             ToolSupport.toolDefinitionReturningDto(
                 "detect_overlap",
-                "Detect overlap of presentations in the specified diagram (specified by ID) and return the overlap information. Use this tool when you need to adjust the layout of a diagram. Supported diagram types: " + SUPPORTED_DIAGRAM_TYPE_NAMES + ".",
+                "Detect overlap of presentations in the specified diagram (specified by ID) and return the overlap information. Only some presentation types are checked: images and the labels of links, among others, are not. Use this tool when you need to adjust the layout of a diagram. Supported diagram types: " + SUPPORTED_DIAGRAM_TYPE_NAMES + ".",
                 this::detectOverlap,
                 IdDTO.class,
                 ReportDTO.class));
@@ -217,18 +218,20 @@ public class DiagramLayoutLintTool extends AstahToolProvider {
     
     // Detect overlaps between rectangles
     private StringBuilder detectOverlapsBetweenRectangles(List<INodePresentation> nodePresentations) throws Exception {
+        // Each rectangle is built once, not once for every node it is compared with
+        List<Polygon> polygons = toPolygons(nodePresentations);
+
         StringBuilder sb = new StringBuilder();
         for (int i = 0; i < nodePresentations.size() - 1; i++) {
             for (int j = i + 1; j < nodePresentations.size(); j++) {
-                INodePresentation nodePresentationA = nodePresentations.get(i);
-                INodePresentation nodePresentationB = nodePresentations.get(j);
-                
-                Polygon polygonA = toPolygon(nodePresentationA.getRectangle());
-                Polygon polygonB = toPolygon(nodePresentationB.getRectangle());
-                
+                // A substate legitimately lies on the composite state it is drawn inside.
+                if (isEndOrItsAncestor(nodePresentations.get(i), nodePresentations.get(j)) || isEndOrItsAncestor(nodePresentations.get(j), nodePresentations.get(i))) {
+                    continue;
+                }
+
                 // Detect overlap
-                if (polygonA.intersection(polygonB).getArea() > 0) {
-                    sb.append(formatOverlap(nodePresentationA, nodePresentationB)).append("\n");
+                if (polygons.get(i).intersection(polygons.get(j)).getArea() > 0) {
+                    sb.append(formatOverlap(nodePresentations.get(i), nodePresentations.get(j))).append("\n");
                 }
             }
         }
@@ -237,25 +240,37 @@ public class DiagramLayoutLintTool extends AstahToolProvider {
     
     // Detect overlaps between rectangles and lines
     private StringBuilder detectOverlapsBetweenRectangleAndLine(List<INodePresentation> nodePresentations, List<ILinkPresentation> linkPresentations) throws Exception {
+        // Each rectangle is built once, not once for every link it is compared with
+        List<Polygon> polygons = toPolygons(nodePresentations);
+
         StringBuilder sb = new StringBuilder();
         for (ILinkPresentation linkPresentation : linkPresentations) {
             LineString lineString = toLineString(linkPresentation.getPoints());
             if (lineString == null) {
                 continue;
             }
-            
+
             IPresentation sourceEnd = linkPresentation.getSourceEnd();
             IPresentation targetEnd = linkPresentation.getTargetEnd();
-            for (INodePresentation nodePresentation : nodePresentations) {
+
+            // A link is stored from inside its ends -- a transition to a composite state, from the centre of that state -- but drawn only outside them.
+            Geometry drawnPart = lineString;
+            for (IPresentation end : new IPresentation[] { sourceEnd, targetEnd }) {
+                if (end instanceof INodePresentation endNode) {
+                    drawnPart = drawnPart.difference(toPolygon(endNode.getRectangle()));
+                }
+            }
+
+            for (int i = 0; i < nodePresentations.size(); i++) {
+                INodePresentation nodePresentation = nodePresentations.get(i);
+
                 // Skip the link's own endpoints, since the link legitimately touches them.
                 if (isEndOrItsAncestor(nodePresentation, sourceEnd) || isEndOrItsAncestor(nodePresentation, targetEnd)) {
                     continue;
                 }
-                
-                Polygon polygon = toPolygon(nodePresentation.getRectangle());
-                
+
                 // Detect overlap
-                Geometry intersection = lineString.intersection(polygon);
+                Geometry intersection = drawnPart.intersection(polygons.get(i));
                 if (intersection.getDimension() >= 1 && intersection.getLength() > 0) {
                     sb.append(formatOverlap(linkPresentation, nodePresentation)).append("\n");
                 }
@@ -279,32 +294,51 @@ public class DiagramLayoutLintTool extends AstahToolProvider {
     
     // Detect overlaps between lines
     private StringBuilder detectOverlapsBetweenLines(List<ILinkPresentation> linkPresentations) throws Exception {
+        // Each line and the area within the tolerance of it are built once, not once for every pair the line is in.
+        List<LineString> lines = new ArrayList<>(linkPresentations.size());
+        List<Geometry> nearAreas = new ArrayList<>(linkPresentations.size());
+        for (ILinkPresentation linkPresentation : linkPresentations) {
+            LineString line = toLineString(linkPresentation.getPoints());
+            lines.add(line);
+            nearAreas.add(line == null ? null : line.buffer(LINE_OVERLAP_TOLERANCE));
+        }
+
         StringBuilder sb = new StringBuilder();
         for (int i = 0; i < linkPresentations.size() - 1; i++) {
             for (int j = i + 1; j < linkPresentations.size(); j++) {
-                ILinkPresentation linkPresentationA = linkPresentations.get(i);
-                ILinkPresentation linkPresentationB = linkPresentations.get(j);
-                
-                LineString lineA = toLineString(linkPresentationA.getPoints());
-                LineString lineB = toLineString(linkPresentationB.getPoints());
+                LineString lineA = lines.get(i);
+                LineString lineB = lines.get(j);
                 if (lineA == null || lineB == null) {
                     continue;
                 }
-                
+
+                // Lines whose bounding boxes are farther apart than the tolerance are farther apart than that themselves, so neither comes within the tolerance of the other.
+                if (lineA.getEnvelopeInternal().distance(lineB.getEnvelopeInternal()) > LINE_OVERLAP_TOLERANCE) {
+                    continue;
+                }
+
                 // Detect overlap
                 //   Treat as overlapping when they mostly overlap.
-                if (mostlyRunsAlong(lineA, lineB) || mostlyRunsAlong(lineB, lineA)) {
-                    sb.append(formatOverlap(linkPresentationA, linkPresentationB)).append("\n");
+                if (mostlyRunsAlong(lineA, nearAreas.get(j)) || mostlyRunsAlong(lineB, nearAreas.get(i))) {
+                    sb.append(formatOverlap(linkPresentations.get(i), linkPresentations.get(j))).append("\n");
                 }
             }
         }
         return sb;
     }
-    
+
     // Whether the line runs within the tolerance of the other line for all but the tolerance of its own length.
-    private static boolean mostlyRunsAlong(LineString line, LineString other) {
-        double nearLength = line.intersection(other.buffer(LINE_OVERLAP_TOLERANCE)).getLength();
+    private static boolean mostlyRunsAlong(LineString line, Geometry otherNearArea) {
+        double nearLength = line.intersection(otherNearArea).getLength();
         return nearLength > 0 && nearLength >= line.getLength() - LINE_OVERLAP_TOLERANCE;
+    }
+
+    private static List<Polygon> toPolygons(List<INodePresentation> nodePresentations) {
+        List<Polygon> polygons = new ArrayList<>(nodePresentations.size());
+        for (INodePresentation nodePresentation : nodePresentations) {
+            polygons.add(toPolygon(nodePresentation.getRectangle()));
+        }
+        return polygons;
     }
     
     private static Polygon toPolygon(Rectangle2D rectangle) {

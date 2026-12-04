@@ -7,6 +7,7 @@ import com.astahpromcp.tool.astah.pro.common.inputdto.IdDTO;
 import com.astahpromcp.tool.astah.pro.model.inputdto.*;
 import com.astahpromcp.tool.astah.pro.model.outputdto.OperationDTO;
 import com.change_vision.jude.api.inf.AstahAPI;
+import com.change_vision.jude.api.inf.exception.InvalidEditingException;
 import com.change_vision.jude.api.inf.model.IClass;
 import com.change_vision.jude.api.inf.model.IOperation;
 import com.change_vision.jude.api.inf.project.ProjectAccessor;
@@ -18,6 +19,9 @@ import java.lang.reflect.Method;
 import java.util.Arrays;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 public class OperationToolTest {
     
@@ -311,6 +315,95 @@ public class OperationToolTest {
         
         // Check return type expression after setting
         assertEquals("long", operation.getReturnTypeExpression());
+    }
+    
+    @Test
+    void setReturnTypeExpression_ng_typeNotFound() throws Exception {
+        // Get operation
+        IOperation operation = (IOperation) TestSupport.instance().getNamedElementByClassAndName(
+            IOperation.class,
+            "operation0");
+        String returnTypeExpressionBefore = operation.getReturnTypeExpression();
+        
+        // ----------------------------------------
+        // Call setReturnTypeExpression()
+        // ----------------------------------------
+        Exception exception = assertThrows(Exception.class, () -> {
+            TestSupport.instance().invokeToolMethodReturningDto(
+                setReturnTypeExpression,
+                tool,
+                new OperationWithReturnTypeExpressionDTO(operation.getId(), "List<int>"),
+                OperationDTO.class);
+        });
+        
+        // Check exception
+        InvalidEditingException cause = assertInstanceOf(InvalidEditingException.class, exception.getCause());
+        assertEquals(InvalidEditingException.NO_TARGET_CLASSIFIER_KEY, cause.getKey());
+        assertTrue(cause.getMessage().contains("Target classifier doesn't exist. If the type is not a primitive type, create a model element with that exact name"));
+        assertInstanceOf(InvalidEditingException.class, cause.getCause());
+        
+        // Check that the return type expression is unchanged
+        assertEquals(returnTypeExpressionBefore, operation.getReturnTypeExpression());
+    }
+    
+    @Test
+    void setReturnTypeExpression_ng_blank() throws Exception {
+        // Get operation
+        IOperation operation = (IOperation) TestSupport.instance().getNamedElementByClassAndName(
+            IOperation.class,
+            "operation0");
+        String returnTypeExpressionBefore = operation.getReturnTypeExpression();
+        
+        // ----------------------------------------
+        // Call setReturnTypeExpression()
+        // ----------------------------------------
+        Exception exception = assertThrows(Exception.class, () -> {
+            TestSupport.instance().invokeToolMethodReturningDto(
+                setReturnTypeExpression,
+                tool,
+                new OperationWithReturnTypeExpressionDTO(operation.getId(), "   "),
+                OperationDTO.class);
+        });
+        
+        // Check exception
+        InvalidEditingException cause = assertInstanceOf(InvalidEditingException.class, exception.getCause());
+        assertEquals(InvalidEditingException.NO_TARGET_CLASSIFIER_KEY, cause.getKey());
+        assertEquals(InvalidEditingException.NO_TARGET_CLASSIFIER_MESSAGE, cause.getMessage());
+        
+        // Check that the return type expression is unchanged
+        assertEquals(returnTypeExpressionBefore, operation.getReturnTypeExpression());
+    }
+    
+    @Test
+    void setReturnTypeExpression_ng_readOnly() throws Exception {
+        // Astah rejects an edit of a read-only operation this way, which the test model has none of
+        IOperation operation = mock(IOperation.class);
+        doThrow(new InvalidEditingException(InvalidEditingException.READ_ONLY_KEY, InvalidEditingException.READ_ONLY_MESSAGE))
+            .when(operation).setReturnTypeExpression("List<int>");
+        
+        AstahProToolSupport astahProToolSupport = mock(AstahProToolSupport.class);
+        when(astahProToolSupport.getOperation("read-only-operation")).thenReturn(operation);
+        
+        OperationTool toolWithMock = new OperationTool(
+            projectAccessor,
+            transactionSupport,
+            astahProToolSupport);
+        
+        // ----------------------------------------
+        // Call setReturnTypeExpression()
+        // ----------------------------------------
+        Exception exception = assertThrows(Exception.class, () -> {
+            TestSupport.instance().invokeToolMethodReturningDto(
+                setReturnTypeExpression,
+                toolWithMock,
+                new OperationWithReturnTypeExpressionDTO("read-only-operation", "List<int>"),
+                OperationDTO.class);
+        });
+        
+        // Check exception
+        InvalidEditingException cause = assertInstanceOf(InvalidEditingException.class, exception.getCause());
+        assertEquals(InvalidEditingException.READ_ONLY_KEY, cause.getKey());
+        assertEquals(InvalidEditingException.READ_ONLY_MESSAGE, cause.getMessage());
     }
     
     @Test

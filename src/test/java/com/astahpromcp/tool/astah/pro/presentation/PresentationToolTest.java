@@ -187,7 +187,7 @@ public class PresentationToolTest {
     
     @Test
     void setLabel_ok_noteOnSequenceDiagram() throws Exception {
-        // Create note on a new sequence diagram
+        // Create note
         SequenceDiagramEditor editor = projectAccessor.getDiagramEditorFactory().getSequenceDiagramEditor();
         INodePresentation note = transactionSupport.call(() -> {
             editor.setDiagram(editor.createSequenceDiagram(projectAccessor.getProject(), "Sequence Diagram0"));
@@ -224,7 +224,7 @@ public class PresentationToolTest {
             IClassDiagram.class,
             "Class Diagram0");
         
-        // Create note on the class diagram
+        // Create note
         ClassDiagramEditor editor = projectAccessor.getDiagramEditorFactory().getClassDiagramEditor();
         editor.setDiagram(classDiagram);
         INodePresentation note = transactionSupport.call(() -> {
@@ -416,15 +416,17 @@ public class PresentationToolTest {
     
     @Test
     void changeFillColor_ng_link() throws Exception {
-        // Get class diagram and presentation
+        // Get class diagram
         IClassDiagram classDiagram = (IClassDiagram) TestSupport.instance().getNamedElementByClassAndName(
             IClassDiagram.class,
             "Class Diagram0");
+        
+        // Get presentation
         IPresentation presentation = (IPresentation) TestSupport.instance().getPresentationByTypeAndLabel(
             "Class",
             "Foo");
         
-        // Create note anchor on the class diagram
+        // Create note anchor
         ClassDiagramEditor editor = projectAccessor.getDiagramEditorFactory().getClassDiagramEditor();
         editor.setDiagram(classDiagram);
         ILinkPresentation noteAnchor = transactionSupport.call(() -> {

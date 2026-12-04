@@ -73,4 +73,11 @@ public class McpServerConfigTest {
                 () -> "JETTY_MIN_THREADS (%d) must not exceed JETTY_MAX_THREADS (%d) so the worker thread pool has a consistent range."
                         .formatted(McpServerConfig.JETTY_MIN_THREADS, McpServerConfig.JETTY_MAX_THREADS));
     }
+    
+    @Test
+    void astahApiScriptMaxSourceBytes_ok_sameAsMcpToolScriptMaxSourceBytes() {
+        assertTrue(McpServerConfig.ASTAH_API_SCRIPT_MAX_SOURCE_BYTES == McpServerConfig.MCP_TOOL_SCRIPT_MAX_SOURCE_BYTES,
+                () -> "ASTAH_API_SCRIPT_MAX_SOURCE_BYTES (%d) must equal MCP_TOOL_SCRIPT_MAX_SOURCE_BYTES (%d) so that both kinds of script are bounded alike."
+                        .formatted(McpServerConfig.ASTAH_API_SCRIPT_MAX_SOURCE_BYTES, McpServerConfig.MCP_TOOL_SCRIPT_MAX_SOURCE_BYTES));
+    }
 }

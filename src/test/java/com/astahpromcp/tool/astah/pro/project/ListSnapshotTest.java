@@ -1,8 +1,14 @@
 package com.astahpromcp.tool.astah.pro.project;
 
+import com.astahpromcp.tool.JsonSupport;
+import com.astahpromcp.tool.astah.pro.common.outputdto.DefinitionNameIdTypeDTO;
+import com.astahpromcp.tool.astah.pro.common.outputdto.LabelIdTypeDTO;
+import com.astahpromcp.tool.astah.pro.common.outputdto.NameIdTypeDTO;
 import org.junit.jupiter.api.Test;
 
+import java.security.MessageDigest;
 import java.util.ArrayList;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.regex.Pattern;
 
@@ -91,6 +97,23 @@ public class ListSnapshotTest {
         assertTrue(numbersIn(above.getMessage()).containsAll(List.of(0, 2)), above.getMessage());
     }
     
+    @Test
+    void of_ok_givesTheIdOfTheJsonOfTheWholeList() throws Exception {
+        String awkward = "日本語の定義 🙂 \"quoted\" back\\slash\nnew line\ttab </script> & <>";
+        List<List<?>> lists = List.of(
+            List.of(),
+            entries(3),
+            List.of(new Entry(awkward, "id-0")),
+            List.of(new NameIdTypeDTO(awkward, "id-1", "Class"), NameIdTypeDTO.empty()),
+            List.of(new DefinitionNameIdTypeDTO(awkward.repeat(500), "名前", "id-2", "Attribute"), DefinitionNameIdTypeDTO.empty()),
+            List.of(new LabelIdTypeDTO(awkward, "id-3", "Note"), LabelIdTypeDTO.empty()));
+
+        for (List<?> list : lists) {
+            byte[] digest = MessageDigest.getInstance("SHA-256").digest(JsonSupport.OBJ_MAPPER.writeValueAsBytes(list));
+            assertEquals(HexFormat.of().formatHex(digest, 0, 16), ListSnapshot.of(list, 2).id(), () -> "For " + list);
+        }
+    }
+
     private static List<Integer> numbersIn(String text) {
         return Pattern.compile("\\d+").matcher(text).results()
                 .map(match -> Integer.parseInt(match.group()))

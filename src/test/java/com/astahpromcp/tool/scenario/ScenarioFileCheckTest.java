@@ -433,6 +433,48 @@ TestSys - a dummy system for checking the scenario file check
     }
 
     @Test
+    void split_ok_takesTheCodeBlocksAMarkdownRendererShows() {
+        String text = String.join("\n",
+                "# Tildes",
+                "~~~",
+                "# Inside tildes",
+                "~~~",
+                "# Not closed by fewer backticks",
+                "````",
+                "# Inside four backticks",
+                "```",
+                "# Still inside four backticks",
+                "````",
+                "# Not closed by tildes",
+                "```",
+                "~~~",
+                "# Still inside backticks",
+                "```java",
+                "# Still inside, since a closing fence has no info string",
+                "```",
+                "# Inline code",
+                "```S-01``` is inline code, not a fence",
+                "# In a list",
+                "- item",
+                "  ```",
+                "  # Inside a fence indented in the item",
+                "  ```",
+                "# Last");
+
+        ScenarioFileCheck.Sections sections = ScenarioFileCheck.split(List.of(text.split("\n")), 1);
+
+        assertEquals(List.of("tildes", "not closed by fewer backticks", "not closed by tildes", "inline code", "in a list", "last"), List.copyOf(sections.byTitle().keySet()));
+    }
+
+    @Test
+    void split_ok_runsACodeBlockThatIsNeverClosedToTheEnd() {
+        ScenarioFileCheck.Sections sections = ScenarioFileCheck.split(List.of("# Before", "```", "# After"), 1);
+
+        assertEquals(List.of("before"), List.copyOf(sections.byTitle().keySet()));
+        assertEquals(List.of("```", "# After"), sections.get("before").body());
+    }
+
+    @Test
     void unreadable_ok_carriesTheProblemAndNoWorkType() {
         ScenarioFileCheck.Result result = ScenarioFileCheck.unreadable("The scenario file is not valid UTF-8.");
 

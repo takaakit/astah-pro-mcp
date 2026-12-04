@@ -7,6 +7,7 @@ import com.astahpromcp.tool.astah.pro.common.inputdto.IdDTO;
 import com.astahpromcp.tool.astah.pro.model.inputdto.*;
 import com.astahpromcp.tool.astah.pro.model.outputdto.AttributeDTO;
 import com.change_vision.jude.api.inf.AstahAPI;
+import com.change_vision.jude.api.inf.exception.InvalidEditingException;
 import com.change_vision.jude.api.inf.model.IAssociation;
 import com.change_vision.jude.api.inf.model.IAttribute;
 import com.change_vision.jude.api.inf.model.IClass;
@@ -18,6 +19,9 @@ import org.junit.jupiter.api.Test;
 import java.lang.reflect.Method;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 public class AttributeToolTest {
     
@@ -213,7 +217,7 @@ public class AttributeToolTest {
     
     @Test
     void setType_ng_withAssociationEnd() throws Exception {
-        // Create an association between the owner of "sum" and "String"
+        // Create association
         IAttribute attribute = (IAttribute) TestSupport.instance().getNamedElementByClassAndName(
             IAttribute.class,
             "sum");
@@ -289,7 +293,7 @@ public class AttributeToolTest {
     
     @Test
     void setTypeExpression_ng_withAssociationEnd() throws Exception {
-        // Create an association between the owner of "sum" and "String"
+        // Create association
         IAttribute attribute = (IAttribute) TestSupport.instance().getNamedElementByClassAndName(
             IAttribute.class,
             "sum");
@@ -330,6 +334,95 @@ public class AttributeToolTest {
         // Check that neither the type of end B nor the owner of end A moved
         assertEquals(endBTypeIdBefore, associationEndB.getType().getId());
         assertEquals(endAOwnerIdBefore, associationEndA.getOwner().getId());
+    }
+    
+    @Test
+    void setTypeExpression_ng_typeNotFound() throws Exception {
+        // Get attribute
+        IAttribute attribute = (IAttribute) TestSupport.instance().getNamedElementByClassAndName(
+            IAttribute.class,
+            "sum");
+        String typeExpressionBefore = attribute.getTypeExpression();
+        
+        // ----------------------------------------
+        // Call setTypeExpression()
+        // ----------------------------------------
+        Exception exception = assertThrows(Exception.class, () -> {
+            TestSupport.instance().invokeToolMethodReturningDto(
+                setTypeExpression,
+                tool,
+                new AttributeWithTypeExpressionDTO(attribute.getId(), "List<int>"),
+                AttributeDTO.class);
+        });
+        
+        // Check exception
+        InvalidEditingException cause = assertInstanceOf(InvalidEditingException.class, exception.getCause());
+        assertEquals(InvalidEditingException.NO_TARGET_CLASSIFIER_KEY, cause.getKey());
+        assertTrue(cause.getMessage().contains("Target classifier doesn't exist. If the type is not a primitive type, create a model element with that exact name"));
+        assertInstanceOf(InvalidEditingException.class, cause.getCause());
+        
+        // Check that the type expression is unchanged
+        assertEquals(typeExpressionBefore, attribute.getTypeExpression());
+    }
+    
+    @Test
+    void setTypeExpression_ng_blank() throws Exception {
+        // Get attribute
+        IAttribute attribute = (IAttribute) TestSupport.instance().getNamedElementByClassAndName(
+            IAttribute.class,
+            "sum");
+        String typeExpressionBefore = attribute.getTypeExpression();
+        
+        // ----------------------------------------
+        // Call setTypeExpression()
+        // ----------------------------------------
+        Exception exception = assertThrows(Exception.class, () -> {
+            TestSupport.instance().invokeToolMethodReturningDto(
+                setTypeExpression,
+                tool,
+                new AttributeWithTypeExpressionDTO(attribute.getId(), "   "),
+                AttributeDTO.class);
+        });
+        
+        // Check exception
+        InvalidEditingException cause = assertInstanceOf(InvalidEditingException.class, exception.getCause());
+        assertEquals(InvalidEditingException.NO_TARGET_CLASSIFIER_KEY, cause.getKey());
+        assertEquals(InvalidEditingException.NO_TARGET_CLASSIFIER_MESSAGE, cause.getMessage());
+        
+        // Check that the type expression is unchanged
+        assertEquals(typeExpressionBefore, attribute.getTypeExpression());
+    }
+    
+    @Test
+    void setTypeExpression_ng_readOnly() throws Exception {
+        // Astah rejects an edit of a read-only attribute this way, which the test model has none of
+        IAttribute attribute = mock(IAttribute.class);
+        doThrow(new InvalidEditingException(InvalidEditingException.READ_ONLY_KEY, InvalidEditingException.READ_ONLY_MESSAGE))
+            .when(attribute).setTypeExpression("List<int>");
+        
+        AstahProToolSupport astahProToolSupport = mock(AstahProToolSupport.class);
+        when(astahProToolSupport.getAttribute("read-only-attribute")).thenReturn(attribute);
+        
+        AttributeTool toolWithMock = new AttributeTool(
+            projectAccessor,
+            new TransactionSupport(projectAccessor.getTransactionManager()),
+            astahProToolSupport);
+        
+        // ----------------------------------------
+        // Call setTypeExpression()
+        // ----------------------------------------
+        Exception exception = assertThrows(Exception.class, () -> {
+            TestSupport.instance().invokeToolMethodReturningDto(
+                setTypeExpression,
+                toolWithMock,
+                new AttributeWithTypeExpressionDTO("read-only-attribute", "List<int>"),
+                AttributeDTO.class);
+        });
+        
+        // Check exception
+        InvalidEditingException cause = assertInstanceOf(InvalidEditingException.class, exception.getCause());
+        assertEquals(InvalidEditingException.READ_ONLY_KEY, cause.getKey());
+        assertEquals(InvalidEditingException.READ_ONLY_MESSAGE, cause.getMessage());
     }
     
     @Test

@@ -92,7 +92,7 @@ public class HyperlinkOwnerTool extends AstahToolProvider {
             
             ToolSupport.toolDefinitionReturningDto(
                 "add_url_hyperlink_to_node_prst",
-                "Add a URL hyperlink (start with \"https://\") to the specified node presentation (specified by ID), and return the node presentation after it is edited.",
+                "Add a URL hyperlink (start with \"https://\") to the specified node presentation (specified by ID), and return the node presentation after it is edited. If the node presentation draws a model element, the hyperlink is added to that model element and is shown on all of its presentations.",
                 this::addUrlHyperlinkToNodePresentation,
                 NodePresentationWithUrlHyperlinkDTO.class,
                 NodePresentationDTO.class),
@@ -106,7 +106,7 @@ public class HyperlinkOwnerTool extends AstahToolProvider {
             
             ToolSupport.toolDefinitionReturningDto(
                 "add_named_element_hyperlink_to_node_prst",
-                "Add a named element hyperlink to the specified node presentation (specified by ID), and return the node presentation after it is edited.",
+                "Add a named element hyperlink to the specified node presentation (specified by ID), and return the node presentation after it is edited. If the node presentation draws a model element, the hyperlink is added to that model element and is shown on all of its presentations.",
                 this::addNamedElementHyperlinkToNodePresentation,
                 NodePresentationWithNamedElementHyperlinkDTO.class,
                 NodePresentationDTO.class),

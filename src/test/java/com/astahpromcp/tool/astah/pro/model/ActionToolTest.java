@@ -165,7 +165,7 @@ public class ActionToolTest {
             IAction.class,
             "CallBehaviorAction0");
         
-        // Get activity that contains the action
+        // Get activity
         IActivity ownActivity = null;
         for (INamedElement namedElement : TestSupport.instance().getNamedElementsByClass(IActivity.class)) {
             for (IActivityNode activityNode : ((IActivity) namedElement).getActivityNodes()) {

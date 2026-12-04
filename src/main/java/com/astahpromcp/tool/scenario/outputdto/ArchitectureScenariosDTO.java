@@ -29,20 +29,17 @@ public record ArchitectureScenariosDTO(
     @JsonPropertyDescription("Whether the abstract scenario image file exists")
     boolean abstractScenarioImageExists,
 
-    @JsonPropertyDescription("Absolute path of the evaluation results file")
+    @JsonPropertyDescription("Absolute path of the evaluation results file. Its contents are not returned: read it with your file-reading tool")
     String evaluationResultsFilePath,
 
     @JsonPropertyDescription("Whether the evaluation results file exists")
     boolean evaluationResultsFileExists,
 
-    @JsonPropertyDescription("Contents of the evaluation results file; empty if the file does not exist")
-    String evaluationResultsContents,
-
-    @JsonPropertyDescription("Absolute path of the improvement file")
+    @JsonPropertyDescription("Absolute path of the improvement file. Its contents are not returned: read it with your file-reading tool")
     String architectureImprovementsFilePath,
 
-    @JsonPropertyDescription("Contents of the improvement file; empty if the file does not exist")
-    String architectureImprovementsContents,
+    @JsonPropertyDescription("Whether the improvement file exists")
+    boolean architectureImprovementsFileExists,
 
     @JsonPropertyDescription("What is wrong with the evaluation results file and the improvement file; empty when nothing is")
     List<String> evaluationProblems,

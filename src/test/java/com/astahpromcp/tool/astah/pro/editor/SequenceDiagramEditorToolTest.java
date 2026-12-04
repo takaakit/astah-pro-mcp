@@ -526,15 +526,17 @@ public class SequenceDiagramEditorToolTest {
             ISequenceDiagram.class,
             "Sequence Diagram0");
         
-        // Get message to a lifeline
+        // Get message
         ILinkPresentation lifelineMessage = (ILinkPresentation) TestSupport.instance().getPresentationByTypeAndLabel(
             "Message",
             "Message0()");
         
-        // Get lifeline and frame
+        // Get lifeline
         INodePresentation senderNode = (INodePresentation) TestSupport.instance().getPresentationByTypeAndLabel(
             "Lifeline",
             "foo : Foo");
+        
+        // Get frame
         INodePresentation frameNode = (INodePresentation) TestSupport.instance().getPresentationByTypeAndLabel(
             "Frame",
             "sd Sequence Diagram0");
@@ -547,7 +549,7 @@ public class SequenceDiagramEditorToolTest {
             LinkPresentationDTO.class);
         
         for (String targetMessageId : new String[] { lifelineMessage.getID(), gateMessageDTO.presentation().id() }) {
-            // The first return message
+            // Create return message
             LinkPresentationDTO firstReturnMessageDTO = TestSupport.instance().invokeToolMethodReturningDtoAndContents(
                 createReturnMessage,
                 tool,
@@ -743,12 +745,12 @@ public class SequenceDiagramEditorToolTest {
     
     @Test
     void createReturnMessage_ng_notOnTargetDiagram() throws Exception {
-        // Get message on Sequence Diagram0
+        // Get message
         ILinkPresentation message = (ILinkPresentation) TestSupport.instance().getPresentationByTypeAndLabel(
             "Message",
             "Message0()");
         
-        // Another sequence diagram, whose ID an agent may pass by mistake
+        // Create another sequence diagram
         ISequenceDiagram anotherSequenceDiagram = transactionSupport.call(() ->
             projectAccessor.getDiagramEditorFactory().getSequenceDiagramEditor().createSequenceDiagram(
                 projectAccessor.getProject(),
@@ -902,7 +904,7 @@ public class SequenceDiagramEditorToolTest {
     
     @Test
     void createLifeline_ng_notSequenceDiagram() throws Exception {
-        // Create a class diagram, whose ID an agent may pass by mistake
+        // Create class diagram
         IClassDiagram classDiagram = transactionSupport.call(() ->
             projectAccessor.getDiagramEditorFactory().getClassDiagramEditor().createClassDiagram(
                 projectAccessor.getProject(),
@@ -979,7 +981,7 @@ public class SequenceDiagramEditorToolTest {
             "Message",
             "Message0()");
         
-        // The activation of foo, which an agent may pass by mistake
+        // Get activation
         String activationId = message.getSourceEnd().getID();
         
         int presentationCountBefore = sequenceDiagram.getPresentations().length;
@@ -1005,12 +1007,12 @@ public class SequenceDiagramEditorToolTest {
     
     @Test
     void createTermination_ng_notOnTargetDiagram() throws Exception {
-        // Get lifeline on Sequence Diagram0
+        // Get lifeline
         INodePresentation targetNode = (INodePresentation) TestSupport.instance().getPresentationByTypeAndLabel(
             "Lifeline",
             "foo : Foo");
         
-        // Another sequence diagram, whose ID an agent may pass by mistake
+        // Create another sequence diagram
         ISequenceDiagram anotherSequenceDiagram = transactionSupport.call(() ->
             projectAccessor.getDiagramEditorFactory().getSequenceDiagramEditor().createSequenceDiagram(
                 projectAccessor.getProject(),
@@ -1049,7 +1051,7 @@ public class SequenceDiagramEditorToolTest {
             "Lifeline",
             "foo : Foo");
         
-        // The first termination
+        // Create termination
         TestSupport.instance().invokeToolMethodReturningDtoAndContents(
             createTermination,
             tool,

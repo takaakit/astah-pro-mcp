@@ -99,9 +99,9 @@ public class ProjectInfoTool extends AstahToolProvider {
                 ReportDTO.class),
             
             ToolSupport.toolDefinitionReturningDto(
-                "retrieve_classifiers_that_ref_or_be_refed_by",
-                "Return all classifiers (classes, interfaces, and enumerations) that the specified classifier (specified by ID) references or that reference it. The returned data is a simplified information: name, identifier, and type. For example, when you need to understand the scope of impact of changes to a specific element, use this tool. If you want to traverse references recursively, you'll need to use this tool repeatedly. Note that using a classifier as a type is considered a reference to that classifier.",
-                this::retrieveClassifiersThatReferenceOrBeReferencedBy,
+                "retrieve_refs_to_and_from_classifier",
+                "Return the elements at the other end of each reference to and from the specified classifier (specified by ID), listed by the kind of reference and its direction: the lists ending in Targets hold what the classifier references, and the lists ending in Sources hold what references it. The returned data is a simplified information: name, identifier, and type. For example, when you need to understand the scope of impact of changes to a specific element, use this tool. Using a classifier as a type, for example as the type of an attribute, counts as a reference to that classifier. The elements are classifiers (such as classes, interfaces, and enumerations), except in dependencySources and dependencyTargets, which can also hold named elements that are not classifiers, such as packages and ports; their type tells them apart. A reference from the classifier to itself is listed only in the Targets lists.",
+                this::retrieveReferencesToAndFromClassifier,
                 IdDTO.class,
                 SourceTargetNameIdTypeListDTO.class),
             
@@ -121,7 +121,7 @@ public class ProjectInfoTool extends AstahToolProvider {
             
             ToolSupport.toolDefinitionReturningDto(
                 "retrieve_classifiers_within_pkg",
-                "Return all classifiers (classes, interfaces, and enumerations) within the specified package (specified by ID), including those in its subpackages. The returned data is a simplified information: name, identifier, type, and namespace.",
+                "Return all classifiers (such as classes, interfaces, and enumerations) within the specified package (specified by ID), including those in its subpackages. The returned data is a simplified information: name, identifier, type, and namespace.",
                 this::retrieveClassifiersWithinPackage,
                 IdDTO.class,
                 NameIdTypeNamespaceListDTO.class),
@@ -238,19 +238,22 @@ public class ProjectInfoTool extends AstahToolProvider {
                     contents.append("Type: ").append(AstahElementType.getCorrespondingType(astahConstrainedNamedElement).typeName).append("\n");
                     contents.append("ID: ").append(astahConstrainedNamedElement.getId()).append("\n");
                     
-                    if (specification.startsWith("PRECONDITION:")) {
+                    // Astah keeps the preconditions, postconditions and body condition of an operation as its constraints, with these prefixes on their specifications.
+                    boolean isConstraintOfOperation = astahConstrainedNamedElement instanceof IOperation;
+                    
+                    if (isConstraintOfOperation && specification.startsWith("PRECONDITION:")) {
                         contents.append("Precondition:").append("\n");
                         contents.append("```").append("\n");
                         contents.append(Strings.CS.removeStart(specification, "PRECONDITION:")).append("\n");
                         contents.append("```").append("\n").append("\n");
                         
-                    } else if (specification.startsWith("POSTCONDITION:")) {
+                    } else if (isConstraintOfOperation && specification.startsWith("POSTCONDITION:")) {
                         contents.append("Postcondition:").append("\n");
                         contents.append("```").append("\n");
                         contents.append(Strings.CS.removeStart(specification, "POSTCONDITION:")).append("\n");
                         contents.append("```").append("\n").append("\n");
                         
-                    } else if (specification.startsWith("BODYCONDITION:")) {
+                    } else if (isConstraintOfOperation && specification.startsWith("BODYCONDITION:")) {
                         contents.append("Body condition:").append("\n");
                         contents.append("```").append("\n");
                         contents.append(Strings.CS.removeStart(specification, "BODYCONDITION:")).append("\n");
@@ -269,19 +272,19 @@ public class ProjectInfoTool extends AstahToolProvider {
         return new ReportDTO(contents.toString());
     }
     
-    private SourceTargetNameIdTypeListDTO retrieveClassifiersThatReferenceOrBeReferencedBy(IdDTO param) throws Exception {
+    private SourceTargetNameIdTypeListDTO retrieveReferencesToAndFromClassifier(IdDTO param) throws Exception {
         IClass astahTargetClass = astahProToolSupport.getClass(param.id());
         
-        Set<NameIdTypeDTO> inheritanceSourceClassifier = new LinkedHashSet<>();
-        Set<NameIdTypeDTO> inheritanceTargetClassifier = new LinkedHashSet<>();
-        Set<NameIdTypeDTO> realizationSourceClassifier = new LinkedHashSet<>();
-        Set<NameIdTypeDTO> realizationTargetClassifier = new LinkedHashSet<>();
-        Set<NameIdTypeDTO> associationSourceClassifier = new LinkedHashSet<>();
-        Set<NameIdTypeDTO> associationTargetClassifier = new LinkedHashSet<>();
-        Set<NameIdTypeDTO> dependencySourceClassifier = new LinkedHashSet<>();
-        Set<NameIdTypeDTO> dependencyTargetClassifier = new LinkedHashSet<>();
-        Set<NameIdTypeDTO> typeUsageSourceClassifier = new LinkedHashSet<>();
-        Set<NameIdTypeDTO> typeUsageTargetClassifier = new LinkedHashSet<>();
+        Set<NameIdTypeDTO> inheritanceSources = new LinkedHashSet<>();
+        Set<NameIdTypeDTO> inheritanceTargets = new LinkedHashSet<>();
+        Set<NameIdTypeDTO> realizationSources = new LinkedHashSet<>();
+        Set<NameIdTypeDTO> realizationTargets = new LinkedHashSet<>();
+        Set<NameIdTypeDTO> associationSources = new LinkedHashSet<>();
+        Set<NameIdTypeDTO> associationTargets = new LinkedHashSet<>();
+        Set<NameIdTypeDTO> dependencySources = new LinkedHashSet<>();
+        Set<NameIdTypeDTO> dependencyTargets = new LinkedHashSet<>();
+        Set<NameIdTypeDTO> typeUsageSources = new LinkedHashSet<>();
+        Set<NameIdTypeDTO> typeUsageTargets = new LinkedHashSet<>();
         
         for (INamedElement astahNamedElement : projectAccessor.findElements(IClass.class)) {
             IClass astahClass = (IClass)astahNamedElement;
@@ -296,11 +299,11 @@ public class ProjectInfoTool extends AstahToolProvider {
                             && astahAttribute.getAssociation().getMemberEnds()[1].getNavigability().equals("Unspecified")) {
                             
                             if (astahAttribute.getAssociation().getMemberEnds()[0].getOwner() == astahTargetClass) {
-                                associationTargetClassifier.add(NameIdTypeDTOAssembler.toDTO((INamedElement) astahAttribute.getAssociation().getMemberEnds()[1].getOwner()));
+                                associationTargets.add(NameIdTypeDTOAssembler.toDTO((INamedElement) astahAttribute.getAssociation().getMemberEnds()[1].getOwner()));
                             }
                             
                             if (astahAttribute.getAssociation().getMemberEnds()[1].getOwner() == astahTargetClass) {
-                                associationTargetClassifier.add(NameIdTypeDTOAssembler.toDTO((INamedElement) astahAttribute.getAssociation().getMemberEnds()[0].getOwner()));
+                                associationTargets.add(NameIdTypeDTOAssembler.toDTO((INamedElement) astahAttribute.getAssociation().getMemberEnds()[0].getOwner()));
                             }
                         
                         // One of the navigabilities is specified
@@ -308,18 +311,18 @@ public class ProjectInfoTool extends AstahToolProvider {
                             
                             if (astahAttribute.getAssociation().getMemberEnds()[0].getOwner() == astahTargetClass
                                 && astahAttribute.getAssociation().getMemberEnds()[0].getNavigability().equals("Navigable")) {
-                                associationTargetClassifier.add(NameIdTypeDTOAssembler.toDTO((INamedElement) astahAttribute.getAssociation().getMemberEnds()[1].getOwner()));
+                                associationTargets.add(NameIdTypeDTOAssembler.toDTO((INamedElement) astahAttribute.getAssociation().getMemberEnds()[1].getOwner()));
                             }
                             
                             if (astahAttribute.getAssociation().getMemberEnds()[1].getOwner() == astahTargetClass
                                 && astahAttribute.getAssociation().getMemberEnds()[1].getNavigability().equals("Navigable")) {
-                                associationTargetClassifier.add(NameIdTypeDTOAssembler.toDTO((INamedElement) astahAttribute.getAssociation().getMemberEnds()[0].getOwner()));
+                                associationTargets.add(NameIdTypeDTOAssembler.toDTO((INamedElement) astahAttribute.getAssociation().getMemberEnds()[0].getOwner()));
                             }
                         }
                     // Attribute
                     } else {
                         if (astahAttribute.getType() != null) {
-                            typeUsageTargetClassifier.add(NameIdTypeDTOAssembler.toDTO(astahAttribute.getType()));
+                            typeUsageTargets.add(NameIdTypeDTOAssembler.toDTO(astahAttribute.getType()));
                         }
                     }
                 }
@@ -327,12 +330,12 @@ public class ProjectInfoTool extends AstahToolProvider {
                 // Operation
                 for (IOperation astahOperation : astahClass.getOperations()) {
                     if (astahOperation.getReturnType() != null) {
-                        typeUsageTargetClassifier.add(NameIdTypeDTOAssembler.toDTO(astahOperation.getReturnType()));
+                        typeUsageTargets.add(NameIdTypeDTOAssembler.toDTO(astahOperation.getReturnType()));
                     }
                     
                     for (IParameter astahParameter : astahOperation.getParameters()) {
                         if (astahParameter.getType() != null) {
-                            typeUsageTargetClassifier.add(NameIdTypeDTOAssembler.toDTO(astahParameter.getType()));
+                            typeUsageTargets.add(NameIdTypeDTOAssembler.toDTO(astahParameter.getType()));
                         }
                     }
                 }
@@ -340,42 +343,42 @@ public class ProjectInfoTool extends AstahToolProvider {
                 // Realization
                 for (IRealization astahRealization : astahClass.getClientRealizations()) {
                     if (astahRealization.getSupplier() != null) {
-                        realizationTargetClassifier.add(NameIdTypeDTOAssembler.toDTO(astahRealization.getSupplier()));
+                        realizationTargets.add(NameIdTypeDTOAssembler.toDTO(astahRealization.getSupplier()));
                     }
                 }
                 
                 // Generalization
                 for (IGeneralization astahGeneralization : astahClass.getGeneralizations()) {
                     if (astahGeneralization.getSuperType() != null) {
-                        inheritanceTargetClassifier.add(NameIdTypeDTOAssembler.toDTO(astahGeneralization.getSuperType()));
+                        inheritanceTargets.add(NameIdTypeDTOAssembler.toDTO(astahGeneralization.getSuperType()));
                     }
                 }
                 
                 // Template parameter
                 for (IClassifierTemplateParameter astahTemplateParameter : astahClass.getTemplateParameters()) {
                     if (astahTemplateParameter.getType() != null) {
-                        typeUsageTargetClassifier.add(NameIdTypeDTOAssembler.toDTO(astahTemplateParameter.getType()));
+                        typeUsageTargets.add(NameIdTypeDTOAssembler.toDTO(astahTemplateParameter.getType()));
                     }
                 }
                 
                 // Dependency
                 for (IDependency astahDependency : astahClass.getClientDependencies()) {
                     if (astahDependency.getSupplier() != null) {
-                        dependencyTargetClassifier.add(NameIdTypeDTOAssembler.toDTO(astahDependency.getSupplier()));
+                        dependencyTargets.add(NameIdTypeDTOAssembler.toDTO(astahDependency.getSupplier()));
                     }
                 }
                 
                 // Usage
                 for (IUsage astahUsage : astahClass.getClientUsages()) {
                     if (astahUsage.getSupplier() != null) {
-                        dependencyTargetClassifier.add(NameIdTypeDTOAssembler.toDTO(astahUsage.getSupplier()));
+                        dependencyTargets.add(NameIdTypeDTOAssembler.toDTO(astahUsage.getSupplier()));
                     }
                 }
                 
                 // Port
                 for (IPort astahPort : astahClass.getPorts()) {
                     if (astahPort.getType() != null) {
-                        typeUsageTargetClassifier.add(NameIdTypeDTOAssembler.toDTO(astahPort.getType()));
+                        typeUsageTargets.add(NameIdTypeDTOAssembler.toDTO(astahPort.getType()));
                     }
                 }
                 
@@ -389,11 +392,11 @@ public class ProjectInfoTool extends AstahToolProvider {
                             && astahAttribute.getAssociation().getMemberEnds()[1].getNavigability().equals("Unspecified")) {
                             
                             if (astahAttribute.getAssociation().getMemberEnds()[0].getOwner() == astahTargetClass) {
-                                associationSourceClassifier.add(NameIdTypeDTOAssembler.toDTO(astahClass));
+                                associationSources.add(NameIdTypeDTOAssembler.toDTO(astahClass));
                             }
                             
                             if (astahAttribute.getAssociation().getMemberEnds()[1].getOwner() == astahTargetClass) {
-                                associationSourceClassifier.add(NameIdTypeDTOAssembler.toDTO(astahClass));
+                                associationSources.add(NameIdTypeDTOAssembler.toDTO(astahClass));
                             }
                         
                         // One of the navigabilities is specified
@@ -401,19 +404,19 @@ public class ProjectInfoTool extends AstahToolProvider {
                             
                             if (astahAttribute.getAssociation().getMemberEnds()[0].getOwner() == astahTargetClass
                                 && astahAttribute.getAssociation().getMemberEnds()[1].getNavigability().equals("Navigable")) {
-                                associationSourceClassifier.add(NameIdTypeDTOAssembler.toDTO(astahClass));
+                                associationSources.add(NameIdTypeDTOAssembler.toDTO(astahClass));
                             }
                             
                             if (astahAttribute.getAssociation().getMemberEnds()[1].getOwner() == astahTargetClass
                                 && astahAttribute.getAssociation().getMemberEnds()[0].getNavigability().equals("Navigable")) {
-                                associationSourceClassifier.add(NameIdTypeDTOAssembler.toDTO(astahClass));
+                                associationSources.add(NameIdTypeDTOAssembler.toDTO(astahClass));
                             }
                         }
                     // Attribute
                     } else {
                         if (astahAttribute.getType() != null) {
                             if (astahAttribute.getType().equals(astahTargetClass)) {
-                                typeUsageSourceClassifier.add(NameIdTypeDTOAssembler.toDTO(astahClass));
+                                typeUsageSources.add(NameIdTypeDTOAssembler.toDTO(astahClass));
                             }
                         }
                     }
@@ -423,14 +426,14 @@ public class ProjectInfoTool extends AstahToolProvider {
                 for (IOperation astahOperation : astahClass.getOperations()) {
                     if (astahOperation.getReturnType() != null) {
                         if (astahOperation.getReturnType().equals(astahTargetClass)) {
-                            typeUsageSourceClassifier.add(NameIdTypeDTOAssembler.toDTO(astahClass));
+                            typeUsageSources.add(NameIdTypeDTOAssembler.toDTO(astahClass));
                         }
                     }
                     
                     for (IParameter astahParameter : astahOperation.getParameters()) {
                         if (astahParameter.getType() != null) {
                             if (astahParameter.getType().equals(astahTargetClass)) {
-                                typeUsageSourceClassifier.add(NameIdTypeDTOAssembler.toDTO(astahClass));
+                                typeUsageSources.add(NameIdTypeDTOAssembler.toDTO(astahClass));
                             }
                         }
                     }
@@ -440,7 +443,7 @@ public class ProjectInfoTool extends AstahToolProvider {
                 for (IRealization astahRealization : astahClass.getClientRealizations()) {
                     if (astahRealization.getSupplier() != null) {
                         if (astahRealization.getSupplier().equals(astahTargetClass)) {
-                            realizationSourceClassifier.add(NameIdTypeDTOAssembler.toDTO(astahClass));
+                            realizationSources.add(NameIdTypeDTOAssembler.toDTO(astahClass));
                         }
                     }
                 }
@@ -449,7 +452,7 @@ public class ProjectInfoTool extends AstahToolProvider {
                 for (IGeneralization astahGeneralization : astahClass.getGeneralizations()) {
                     if (astahGeneralization.getSuperType() != null) {
                         if (astahGeneralization.getSuperType().equals(astahTargetClass)) {
-                            inheritanceSourceClassifier.add(NameIdTypeDTOAssembler.toDTO(astahClass));
+                            inheritanceSources.add(NameIdTypeDTOAssembler.toDTO(astahClass));
                         }
                     }
                 }
@@ -458,25 +461,7 @@ public class ProjectInfoTool extends AstahToolProvider {
                 for (IClassifierTemplateParameter astahTemplateParameter : astahClass.getTemplateParameters()) {
                     if (astahTemplateParameter.getType() != null) {
                         if (astahTemplateParameter.getType().equals(astahTargetClass)) {
-                            typeUsageSourceClassifier.add(NameIdTypeDTOAssembler.toDTO(astahClass));
-                        }
-                    }
-                }
-                
-                // Dependency
-                for (IDependency astahDependency : astahClass.getClientDependencies()) {
-                    if (astahDependency.getSupplier() != null) {
-                        if (astahDependency.getSupplier().equals(astahTargetClass)) {
-                            dependencySourceClassifier.add(NameIdTypeDTOAssembler.toDTO(astahClass));
-                        }
-                    }
-                }
-                
-                // Usage
-                for (IUsage astahUsage : astahClass.getClientUsages()) {
-                    if (astahUsage.getSupplier() != null) {
-                        if (astahUsage.getSupplier().equals(astahTargetClass)) {
-                            dependencySourceClassifier.add(NameIdTypeDTOAssembler.toDTO(astahClass));
+                            typeUsageSources.add(NameIdTypeDTOAssembler.toDTO(astahClass));
                         }
                     }
                 }
@@ -485,24 +470,40 @@ public class ProjectInfoTool extends AstahToolProvider {
                 for (IPort astahPort : astahClass.getPorts()) {
                     if (astahPort.getType() != null) {
                         if (astahPort.getType().equals(astahTargetClass)) {
-                            typeUsageSourceClassifier.add(NameIdTypeDTOAssembler.toDTO(astahClass));
+                            typeUsageSources.add(NameIdTypeDTOAssembler.toDTO(astahClass));
                         }
                     }
                 }
             }
         }
-        
+
+        // The sources of dependencies and usages are read from the target class, not by scanning the classes, so that elements other than classes that depend on it, such as packages, are found too.
+        // A dependency of the target class on itself is left out, as the other kinds of source leave out the target class.
+        for (IDependency astahDependency : astahTargetClass.getSupplierDependencies()) {
+            INamedElement astahClient = astahDependency.getClient();
+            if (astahClient != null && !astahClient.equals(astahTargetClass)) {
+                dependencySources.add(NameIdTypeDTOAssembler.toDTO(astahClient));
+            }
+        }
+
+        for (IUsage astahUsage : astahTargetClass.getSupplierUsages()) {
+            INamedElement astahClient = astahUsage.getClient();
+            if (astahClient != null && !astahClient.equals(astahTargetClass)) {
+                dependencySources.add(NameIdTypeDTOAssembler.toDTO(astahClient));
+            }
+        }
+
         return new SourceTargetNameIdTypeListDTO(
-                new ArrayList<>(inheritanceSourceClassifier),
-                new ArrayList<>(inheritanceTargetClassifier),
-                new ArrayList<>(realizationSourceClassifier),
-                new ArrayList<>(realizationTargetClassifier),
-                new ArrayList<>(associationSourceClassifier),
-                new ArrayList<>(associationTargetClassifier),
-                new ArrayList<>(dependencySourceClassifier),
-                new ArrayList<>(dependencyTargetClassifier),
-                new ArrayList<>(typeUsageSourceClassifier),
-                new ArrayList<>(typeUsageTargetClassifier));
+                new ArrayList<>(inheritanceSources),
+                new ArrayList<>(inheritanceTargets),
+                new ArrayList<>(realizationSources),
+                new ArrayList<>(realizationTargets),
+                new ArrayList<>(associationSources),
+                new ArrayList<>(associationTargets),
+                new ArrayList<>(dependencySources),
+                new ArrayList<>(dependencyTargets),
+                new ArrayList<>(typeUsageSources),
+                new ArrayList<>(typeUsageTargets));
     }
     
     private NameIdTypeDefinitionListDTO searchWithinNamedElements(SearchDTO param) throws Exception {

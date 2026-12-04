@@ -24,7 +24,6 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 
 import java.awt.geom.Point2D;
-import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.util.Arrays;
 import java.util.List;
@@ -52,6 +51,8 @@ public class DiagramViewManagerToolWithoutGuiTest {
     private Method selectPresentations;
     private Method selectAllPresentations;
     private Method unselectAllPresentations;
+    private Method bringPresentationsToFront;
+    private Method sendPresentationsToBack;
     
     @BeforeEach
     void setUp() throws Exception {
@@ -97,6 +98,18 @@ public class DiagramViewManagerToolWithoutGuiTest {
             DiagramViewManagerTool.class,
             "unselectAllPresentations",
             NoInputDTO.class);
+        
+        // bringPresentationsToFront() method
+        bringPresentationsToFront = TestSupport.getAccessibleMethod(
+            DiagramViewManagerTool.class,
+            "bringPresentationsToFront",
+            IdListDTO.class);
+        
+        // sendPresentationsToBack() method
+        sendPresentationsToBack = TestSupport.getAccessibleMethod(
+            DiagramViewManagerTool.class,
+            "sendPresentationsToBack",
+            IdListDTO.class);
     }
     
     @AfterEach
@@ -135,14 +148,16 @@ public class DiagramViewManagerToolWithoutGuiTest {
         // ----------------------------------------
         // Call getCurrentDiagram()
         // ----------------------------------------
-        InvocationTargetException thrown = assertThrows(InvocationTargetException.class, () -> TestSupport.instance().invokeToolMethodReturningDto(
-            getCurrentDiagram,
-            tool,
-            new NoInputDTO(),
-            DiagramDTO.class));
+        Exception exception = assertThrows(Exception.class, () -> {
+            TestSupport.instance().invokeToolMethodReturningDto(
+                getCurrentDiagram,
+                tool,
+                new NoInputDTO(),
+                DiagramDTO.class);
+        });
         
         // Check exception
-        assertInstanceOf(IllegalStateException.class, thrown.getCause());
+        assertInstanceOf(IllegalStateException.class, exception.getCause());
     }
     
     @Test
@@ -230,15 +245,17 @@ public class DiagramViewManagerToolWithoutGuiTest {
         // ----------------------------------------
         // Call selectPresentations()
         // ----------------------------------------
-        InvocationTargetException thrown = assertThrows(InvocationTargetException.class, () -> TestSupport.instance().invokeToolMethodReturningDto(
-            selectPresentations,
-            tool,
-            new IdListDTO(List.of(new IdDTO(foo.getID()), new IdDTO(bar.getID()))),
-            PresentationListDTO.class));
+        Exception exception = assertThrows(Exception.class, () -> {
+            TestSupport.instance().invokeToolMethodReturningDto(
+                selectPresentations,
+                tool,
+                new IdListDTO(List.of(new IdDTO(foo.getID()), new IdDTO(bar.getID()))),
+                PresentationListDTO.class);
+        });
         
         // Check that it was rejected naming the presentation the view skipped
-        IllegalArgumentException cause = assertInstanceOf(IllegalArgumentException.class, thrown.getCause());
-        assertTrue(cause.getMessage().contains(bar.getID()), cause.getMessage());
+        assertInstanceOf(IllegalArgumentException.class, exception.getCause());
+        assertTrue(exception.getCause().getMessage().contains(bar.getID()), exception.getCause().getMessage());
         
         // Check that the selection before the call was put back
         InOrder inOrder = inOrder(diagramViewManager);
@@ -255,20 +272,22 @@ public class DiagramViewManagerToolWithoutGuiTest {
         // ----------------------------------------
         // Call selectPresentations()
         // ----------------------------------------
-        InvocationTargetException thrown = assertThrows(InvocationTargetException.class, () -> TestSupport.instance().invokeToolMethodReturningDto(
-            selectPresentations,
-            tool,
-            new IdListDTO(List.of()),
-            PresentationListDTO.class));
+        Exception exception = assertThrows(Exception.class, () -> {
+            TestSupport.instance().invokeToolMethodReturningDto(
+                selectPresentations,
+                tool,
+                new IdListDTO(List.of()),
+                PresentationListDTO.class);
+        });
         
         // Check that it was rejected before the view was used at all
-        assertInstanceOf(IllegalArgumentException.class, thrown.getCause());
+        assertInstanceOf(IllegalArgumentException.class, exception.getCause());
         verifyNoInteractions(diagramViewManager);
     }
     
     @Test
     void selectPresentations_ng_presentationOnAnotherDiagramSelectsNothing() throws Exception {
-        // Draw a class on another diagram
+        // Draw class
         INodePresentation elsewhere = transactionSupport.call(() -> {
             IClass clazz = projectAccessor.getModelEditorFactory().getBasicModelEditor().createClass(projectAccessor.getProject(), "Elsewhere");
             ClassDiagramEditor classDiagramEditor = projectAccessor.getDiagramEditorFactory().getClassDiagramEditor();
@@ -291,14 +310,16 @@ public class DiagramViewManagerToolWithoutGuiTest {
         // ----------------------------------------
         // Call selectPresentations()
         // ----------------------------------------
-        InvocationTargetException thrown = assertThrows(InvocationTargetException.class, () -> TestSupport.instance().invokeToolMethodReturningDto(
-            selectPresentations,
-            tool,
-            new IdListDTO(List.of(new IdDTO(foo.getID()), new IdDTO(elsewhere.getID()))),
-            PresentationListDTO.class));
+        Exception exception = assertThrows(Exception.class, () -> {
+            TestSupport.instance().invokeToolMethodReturningDto(
+                selectPresentations,
+                tool,
+                new IdListDTO(List.of(new IdDTO(foo.getID()), new IdDTO(elsewhere.getID()))),
+                PresentationListDTO.class);
+        });
         
         // Check that the whole list was rejected before anything was selected
-        assertInstanceOf(IllegalArgumentException.class, thrown.getCause());
+        assertInstanceOf(IllegalArgumentException.class, exception.getCause());
         verify(diagramViewManager, never()).select(any(IPresentation[].class));
         verify(diagramViewManager, never()).unselectAll();
     }
@@ -362,6 +383,94 @@ public class DiagramViewManagerToolWithoutGuiTest {
         verify(diagramViewManager).unselectAll();
         assertEquals(presentationIdsBefore, presentationIdsOn(diagram));
         assertFalse(projectAccessor.isProjectModified());
+    }
+    
+    @Test
+    void bringPresentationsToFront_ng_restoresTheSelectionWhenAPresentationCannotBeSelected() throws Exception {
+        // Get diagram
+        IDiagram diagram = (IDiagram) TestSupport.instance().getNamedElementByClassAndName(
+            IDiagram.class,
+            "Class Diagram0");
+        
+        // Get presentations
+        IPresentation foo = TestSupport.instance().getPresentationByTypeAndLabel(
+            "Class",
+            "Foo");
+        IPresentation bar = TestSupport.instance().getPresentationByTypeAndLabel(
+            "Class",
+            "Bar");
+        
+        when(diagramViewManager.getCurrentDiagram()).thenReturn(diagram);
+        // Bar and Foo are selected before the call, Foo can be selected on its own, and Bar cannot
+        when(diagramViewManager.getSelectedPresentations()).thenReturn(new IPresentation[] { bar, foo }, new IPresentation[] { foo }, new IPresentation[0]);
+        
+        // ----------------------------------------
+        // Call bringPresentationsToFront()
+        // ----------------------------------------
+        Exception exception = assertThrows(Exception.class, () -> {
+            TestSupport.instance().invokeToolMethodReturningDto(
+                bringPresentationsToFront,
+                tool,
+                new IdListDTO(List.of(new IdDTO(foo.getID()), new IdDTO(bar.getID()))),
+                PresentationListDTO.class);
+        });
+        
+        // Check exception
+        assertInstanceOf(IllegalArgumentException.class, exception.getCause());
+        assertTrue(exception.getCause().getMessage().contains("Presentation (ID: " + bar.getID() + ", type: Class) cannot be selected, so its Z-order cannot be changed."), exception.getCause().getMessage());
+        
+        // Check that the selection before the call was put back
+        InOrder inOrder = inOrder(diagramViewManager);
+        ArgumentCaptor<IPresentation[]> selected = ArgumentCaptor.forClass(IPresentation[].class);
+        inOrder.verify(diagramViewManager).select(selected.capture());
+        inOrder.verify(diagramViewManager).select(selected.capture());
+        inOrder.verify(diagramViewManager).unselectAll();
+        inOrder.verify(diagramViewManager).select(selected.capture());
+        assertEquals(List.of(foo), Arrays.asList(selected.getAllValues().get(0)));
+        assertEquals(List.of(bar), Arrays.asList(selected.getAllValues().get(1)));
+        assertEquals(List.of(bar, foo), Arrays.asList(selected.getAllValues().get(2)));
+    }
+    
+    @Test
+    void sendPresentationsToBack_ng_restoresTheSelectionWhenTheZOrderCannotBeChanged() throws Exception {
+        // Get diagram
+        IDiagram diagram = (IDiagram) TestSupport.instance().getNamedElementByClassAndName(
+            IDiagram.class,
+            "Class Diagram0");
+        
+        // Get presentations
+        IPresentation foo = TestSupport.instance().getPresentationByTypeAndLabel(
+            "Class",
+            "Foo");
+        IPresentation bar = TestSupport.instance().getPresentationByTypeAndLabel(
+            "Class",
+            "Bar");
+        
+        when(diagramViewManager.getCurrentDiagram()).thenReturn(diagram);
+        // Bar is selected before the call, and Foo can be selected
+        when(diagramViewManager.getSelectedPresentations()).thenReturn(new IPresentation[] { bar }, new IPresentation[] { foo });
+        
+        // ----------------------------------------
+        // Call sendPresentationsToBack()
+        // ----------------------------------------
+        assertThrows(Exception.class, () -> {
+            TestSupport.instance().invokeToolMethodReturningDto(
+                sendPresentationsToBack,
+                tool,
+                new IdListDTO(List.of(new IdDTO(foo.getID()))),
+                PresentationListDTO.class);
+        });
+        
+        // Check that the selection before the call was put back
+        InOrder inOrder = inOrder(diagramViewManager);
+        ArgumentCaptor<IPresentation[]> selected = ArgumentCaptor.forClass(IPresentation[].class);
+        inOrder.verify(diagramViewManager).select(selected.capture());
+        inOrder.verify(diagramViewManager).select(selected.capture());
+        inOrder.verify(diagramViewManager).unselectAll();
+        inOrder.verify(diagramViewManager).select(selected.capture());
+        assertEquals(List.of(foo), Arrays.asList(selected.getAllValues().get(0)));
+        assertEquals(List.of(foo), Arrays.asList(selected.getAllValues().get(1)));
+        assertEquals(List.of(bar), Arrays.asList(selected.getAllValues().get(2)));
     }
     
     private static List<String> idsOf(PresentationListDTO outputDTO) {

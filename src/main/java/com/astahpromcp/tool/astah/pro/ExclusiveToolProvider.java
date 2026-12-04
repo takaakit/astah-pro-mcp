@@ -12,8 +12,7 @@ import java.util.List;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BiFunction;
 
-// Decorator that wraps every tool handler of a delegate provider so that the handler runs
-// while holding the process-wide Astah API lock.
+// Decorator that wraps every tool handler of a delegate provider
 @Slf4j
 public final class ExclusiveToolProvider implements ToolProvider {
     
@@ -50,12 +49,16 @@ public final class ExclusiveToolProvider implements ToolProvider {
         String toolName = definition.toolSchema().name();
         
         return (exchange, request) -> {
+            // Opened afresh for every call and closed whatever happens, because this thread goes on to run other calls.
+            CallModelChanges.Scope modelChanges = CallModelChanges.open();
             try {
-                return executeWithLock(definition, toolName, exchange, request);
+                return modelChanges.annotate(executeWithLock(definition, toolName, exchange, request));
             } catch (Throwable t) {
                 String msg = String.format("Unexpected failure @tool=%s: %s", toolName, t);
                 log.error(msg, t);
-                return ResponseSupport.error(msg);
+                return modelChanges.annotate(ResponseSupport.error(msg));
+            } finally {
+                modelChanges.close();
             }
         };
     }

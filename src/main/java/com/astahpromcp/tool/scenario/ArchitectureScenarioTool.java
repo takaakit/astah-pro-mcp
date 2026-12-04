@@ -37,7 +37,7 @@ public class ArchitectureScenarioTool implements ToolProvider {
 
                 ToolSupport.toolDefinitionReturningDto(
                     "read_architecture_scenarios",
-                    "Return the working files of the architecture scenario analysis, with what is wrong with them and what to do next.",
+                    "Return the scenario file of the architecture scenario analysis and the paths of its other working files, with what is wrong with them and what to do next.",
                     this::readScenarios,
                     NoInputDTO.class,
                     ArchitectureScenariosDTO.class),
@@ -101,9 +101,8 @@ public class ArchitectureScenarioTool implements ToolProvider {
                     files.abstractScenarioImageFileExists(),
                     resultsFilePath,
                     files.evaluationResultsFileExists(),
-                    "",
                     improvementsFilePath,
-                    "",
+                    files.architectureImprovementsFileExists(),
                     List.of(),
                     ArchitectureScenarioEvaluationSteps.evaluationGuidance(files),
                     setAsideDirectoryPaths);
@@ -113,6 +112,7 @@ public class ArchitectureScenarioTool implements ToolProvider {
         ScenarioFileCheck.Result check = ScenarioFileCheck.check(contents);
         log.info("Read scenario file: {}", scenarioFilePath);
 
+        // The evaluation files are read to be checked, not returned: they grow with every section the evaluation and its closing append, and the AI agent, which wrote them, reads them with its own file-reading tool when it needs them.
         // A file that is not valid UTF-8 is reported instead of failing, so that the scenarios are still returned
         List<String> unreadable = new ArrayList<>();
         String results = readEvaluationFile(files::readEvaluationResultsFile, unreadable);
@@ -137,9 +137,8 @@ public class ArchitectureScenarioTool implements ToolProvider {
                 files.abstractScenarioImageFileExists(),
                 resultsFilePath,
                 files.evaluationResultsFileExists(),
-                results == null ? "" : results,
                 improvementsFilePath,
-                improvements == null ? "" : improvements,
+                files.architectureImprovementsFileExists(),
                 evaluationProblems,
                 ArchitectureScenarioEvaluationSteps.evaluationGuidance(files),
                 setAsideDirectoryPaths);

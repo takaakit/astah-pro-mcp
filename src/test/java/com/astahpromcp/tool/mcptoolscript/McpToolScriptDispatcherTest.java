@@ -3,10 +3,16 @@ package com.astahpromcp.tool.mcptoolscript;
 import com.astahpromcp.config.McpServerConfig;
 import com.astahpromcp.tool.JsonSupport;
 import com.astahpromcp.tool.ResponseSupport;
+import com.astahpromcp.tool.SchemaSupport;
 import com.astahpromcp.tool.ToolDefinition;
+import com.astahpromcp.tool.astah.pro.editor.inputdto.MoveTopicWithinSiblingOrderDTO;
+import com.astahpromcp.tool.astah.pro.editor.inputdto.NewStateDTO;
+import com.astahpromcp.tool.astah.pro.model.inputdto.NamedElementWithNameDTO;
 import com.astahpromcp.tool.manifest.NotMcpToolScriptCallableReason;
+import io.modelcontextprotocol.json.McpJsonDefaults;
 import io.modelcontextprotocol.server.McpSyncServerExchange;
 import io.modelcontextprotocol.spec.McpSchema;
+import io.modelcontextprotocol.util.ToolInputValidator;
 import org.junit.jupiter.api.Test;
 import tools.jackson.core.type.TypeReference;
 
@@ -30,15 +36,32 @@ public class McpToolScriptDispatcherTest {
                 .build();
     }
     
+    private static McpSchema.Tool schema(String name, Class<?> inputDto) {
+        return McpSchema.Tool.builder(name, JsonSupport.MCP_JSON_MAPPER, SchemaSupport.generateSchema(inputDto))
+                .description("Test tool " + name)
+                .build();
+    }
+    
     private static ToolDefinition definition(
             String name,
             BiFunction<McpSyncServerExchange, McpSchema.CallToolRequest, McpSchema.CallToolResult> handler) {
         return new ToolDefinition(schema(name), ToolDefinition.ResultKind.DTO, handler);
     }
     
+    private static ToolDefinition definition(
+            String name,
+            Class<?> inputDto,
+            BiFunction<McpSyncServerExchange, McpSchema.CallToolRequest, McpSchema.CallToolResult> handler) {
+        return new ToolDefinition(schema(name, inputDto), ToolDefinition.ResultKind.DTO, handler);
+    }
+    
     // A tool that echoes the arguments it was given, so a test can check what actually reached the handler
     private static ToolDefinition echoing(String name) {
         return definition(name, (exchange, request) -> ResponseSupport.success(request.arguments()));
+    }
+    
+    private static ToolDefinition echoing(String name, Class<?> inputDto) {
+        return definition(name, inputDto, (exchange, request) -> ResponseSupport.success(request.arguments()));
     }
     
     private static AstahToolRegistry registryOf(ToolDefinition... definitions) {
@@ -244,6 +267,62 @@ public class McpToolScriptDispatcherTest {
         McpToolScriptDispatcher dispatcher = dispatcherOf(registryOf(echoing("get_class_info")));
         
         assertThrows(IllegalArgumentException.class, () -> dispatcher.invoke("get_class_info", "{not json"));
+    }
+    
+    @Test
+    void invoke_ng_refusesAnExplicitNullWithoutRunningTheHandler() {
+        AtomicBoolean handlerRan = new AtomicBoolean(false);
+        ToolDefinition definition = definition("set_name", NamedElementWithNameDTO.class, (exchange, request) -> {
+            handlerRan.set(true);
+            return ResponseSupport.success(Map.of("ok", true));
+        });
+        McpToolScriptDispatcher dispatcher = dispatcherOf(registryOf(definition));
+        
+        IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+                () -> dispatcher.invoke("set_name", "{\"targetNamedElementId\":\"e\",\"name\":null}"));
+        assertTrue(e.getMessage().startsWith("Tool (set_name) input validation failed:"), e.getMessage());
+        assertTrue(e.getMessage().contains("/name"), e.getMessage());
+        assertFalse(handlerRan.get(), "The handler of set_name must never run");
+    }
+    
+    @Test
+    void invoke_ng_givesTheErrorADirectCallGets() {
+        ToolDefinition definition = echoing("create_state", NewStateDTO.class);
+        McpToolScriptDispatcher dispatcher = dispatcherOf(registryOf(definition));
+        
+        String json = "{\"targetDiagramId\":\"d\",\"parentNodePresentationId\":null,\"newStateName\":\"S\",\"locationX\":1,\"locationY\":2}";
+        
+        IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+                () -> dispatcher.invoke("create_state", json));
+        
+        McpSchema.CallToolResult direct = ToolInputValidator.validate(definition.toolSchema(), parse(json), true, McpJsonDefaults.getSchemaValidator());
+        assertNotNull(direct, "A direct call with these arguments is refused");
+        assertEquals(((McpSchema.TextContent) direct.content().get(0)).text(), e.getMessage());
+    }
+    
+    @Test
+    void invoke_ng_refusesAFractionalNumberForAnIntegerArgument() {
+        AtomicBoolean handlerRan = new AtomicBoolean(false);
+        ToolDefinition definition = definition("move_topic_within_sibling_order", MoveTopicWithinSiblingOrderDTO.class, (exchange, request) -> {
+            handlerRan.set(true);
+            return ResponseSupport.success(Map.of("ok", true));
+        });
+        McpToolScriptDispatcher dispatcher = dispatcherOf(registryOf(definition));
+        
+        IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+                () -> dispatcher.invoke("move_topic_within_sibling_order", "{\"targetDiagramId\":\"d\",\"targetTopicId\":\"t\",\"newSiblingIndex\":1.5}"));
+        assertTrue(e.getMessage().contains("/newSiblingIndex"), e.getMessage());
+        assertFalse(handlerRan.get(), "The handler of move_topic_within_sibling_order must never run");
+    }
+    
+    @Test
+    void invoke_ok_passesArgumentsTheInputSchemaAccepts() {
+        McpToolScriptDispatcher dispatcher = dispatcherOf(registryOf(echoing("create_state", NewStateDTO.class)));
+        
+        String json = dispatcher.invoke("create_state",
+                "{\"targetDiagramId\":\"d\",\"parentNodePresentationId\":\"\",\"newStateName\":\"S\",\"locationX\":1,\"locationY\":2}");
+        
+        assertEquals("", parse(json).get("parentNodePresentationId"));
     }
     
     // Once a run has timed out, its thread must not begin further work: nobody is waiting for the answer any more.

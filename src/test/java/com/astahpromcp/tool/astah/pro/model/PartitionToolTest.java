@@ -96,7 +96,7 @@ public class PartitionToolTest {
             IPartition.class,
             "Partition0");
         
-        // Get the class that the partition represents
+        // Get class
         IClass represents = (IClass) TestSupport.instance().getNamedElementByClassAndName(
             IClass.class,
             "Foo");

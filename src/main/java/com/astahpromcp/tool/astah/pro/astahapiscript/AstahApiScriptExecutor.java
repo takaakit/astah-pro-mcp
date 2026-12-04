@@ -3,6 +3,7 @@ package com.astahpromcp.tool.astah.pro.astahapiscript;
 import com.astahpromcp.config.McpServerConfig;
 import com.astahpromcp.tool.astah.pro.WatchedRunner;
 import com.astahpromcp.tool.common.BoundedWriter;
+import com.astahpromcp.tool.common.LfLineEndingPrintWriter;
 import com.astahpromcp.tool.common.ScriptErrorOutput;
 import com.astahpromcp.tool.common.StopWhenInterruptedWriter;
 import com.change_vision.jude.api.inf.editor.TransactionManager;
@@ -10,13 +11,13 @@ import com.change_vision.jude.api.inf.project.ProjectAccessor;
 import lombok.extern.slf4j.Slf4j;
 
 import javax.script.ScriptEngine;
-import javax.script.ScriptEngineManager;
 import javax.script.ScriptException;
-import java.io.PrintWriter;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 
-// Runs an astah api script -- JavaScript (the bundled Nashorn engine, via JSR-223) evaluated inside Astah's JVM with the Astah API bound as global variables.
+// Runs an astah api script -- JavaScript (the bundled Nashorn engine, via JSR-223) evaluated inside Astah's JVM with the Astah API bound as global variables,
+// in the restricted engine AstahApiScriptSandbox builds.
 @Slf4j
 public class AstahApiScriptExecutor {
     
@@ -53,21 +54,74 @@ public class AstahApiScriptExecutor {
         }
     }
     
+    // The transaction a run may leave open
+    interface DanglingTransaction {
+        
+        boolean isOpen() throws Exception;
+        
+        void abort() throws Exception;
+        
+        DanglingTransaction OF_TRANSACTION_MANAGER = new DanglingTransaction() {
+            @Override
+            public boolean isOpen() {
+                return TransactionManager.isInTransaction();
+            }
+            
+            @Override
+            public void abort() {
+                TransactionManager.abortTransaction();
+            }
+        };
+    }
+    
+    // Makes the engine a run is evaluated in
+    interface EngineFactory {
+        
+        ScriptEngine create() throws Exception;
+    }
+    
     private final ProjectAccessor projectAccessor;
     private final long timeoutSeconds;
+    private final DanglingTransaction danglingTransaction;
+    private final EngineFactory engineFactory;
     
     public AstahApiScriptExecutor(ProjectAccessor projectAccessor) {
         this(projectAccessor, McpServerConfig.ASTAH_API_SCRIPT_TIMEOUT_SECONDS);
     }
     
     public AstahApiScriptExecutor(ProjectAccessor projectAccessor, long timeoutSeconds) {
+        this(projectAccessor, timeoutSeconds, DanglingTransaction.OF_TRANSACTION_MANAGER);
+    }
+    
+    // For testing
+    AstahApiScriptExecutor(ProjectAccessor projectAccessor, long timeoutSeconds, DanglingTransaction danglingTransaction) {
+        this(projectAccessor, timeoutSeconds, danglingTransaction, AstahApiScriptSandbox::createEngine);
+    }
+    
+    // For testing
+    AstahApiScriptExecutor(ProjectAccessor projectAccessor, long timeoutSeconds, DanglingTransaction danglingTransaction,
+            EngineFactory engineFactory) {
         this.projectAccessor = projectAccessor;
         this.timeoutSeconds = timeoutSeconds;
+        this.danglingTransaction = danglingTransaction;
+        this.engineFactory = engineFactory;
     }
     
     // Evaluates the astah api script on a dedicated thread with a bounded timeout.
     // Never throws: every failure mode is reported through the Result.
     public Result execute(String script) {
+        // Refused before a thread or an engine is made for it, as an mcp tool script is.
+        int sourceBytes = script == null ? 0 : script.getBytes(StandardCharsets.UTF_8).length;
+        if (sourceBytes > McpServerConfig.ASTAH_API_SCRIPT_MAX_SOURCE_BYTES) {
+            return Result.failure(
+                String.format("The astah api script is %d bytes, above the limit of %d bytes. Split it into several runs.",
+                        sourceBytes, McpServerConfig.ASTAH_API_SCRIPT_MAX_SOURCE_BYTES),
+                -1,
+                -1,
+                "",
+                "");
+        }
+        
         WatchedRunner.Outcome<Result> outcome = WatchedRunner.run(
                 "astah-api-script-runner", "an astah api script", timeoutSeconds, () -> evaluate(script));
         
@@ -123,18 +177,22 @@ public class AstahApiScriptExecutor {
         BoundedWriter output = new BoundedWriter(McpServerConfig.ASTAH_API_SCRIPT_MAX_STDOUT_BYTES);
         BoundedWriter errorOutput = new BoundedWriter(McpServerConfig.ASTAH_API_SCRIPT_MAX_STDOUT_BYTES);
         
-        ScriptEngine engine = createEngine();
-        if (engine == null) {
+        ScriptEngine engine;
+        try {
+            engine = engineFactory.create();
+            
+        } catch (Throwable t) {
+            // The script is not run at all rather than run without the restrictions
             return Result.failure(
-                "No JavaScript engine is available for the astah api script",
+                "Failed to prepare a restricted environment for the astah api script: " + t,
                 -1,
                 -1,
                 "",
                 "");
         }
-        // Capture print() and error output per run instead of hijacking System.out/err
-        engine.getContext().setWriter(new PrintWriter(new StopWhenInterruptedWriter(output), true));
-        engine.getContext().setErrorWriter(new PrintWriter(new StopWhenInterruptedWriter(errorOutput), true));
+        // Capture print() and error output per run instead of hijacking System.out/err, with every line ending in LF
+        engine.getContext().setWriter(new LfLineEndingPrintWriter(new StopWhenInterruptedWriter(output)));
+        engine.getContext().setErrorWriter(new LfLineEndingPrintWriter(new StopWhenInterruptedWriter(errorOutput)));
         engine.put("astah", projectAccessor);
         engine.put("projectAccessor", projectAccessor);
         
@@ -148,20 +206,29 @@ public class AstahApiScriptExecutor {
         
         // Abort a dangling transaction before building the result, so that the note it leaves is included in the result.
         List<String> notes = new ArrayList<>();
-        abortDanglingTransaction(notes);
+        Throwable abortFailure = abortDanglingTransaction(notes);
         
         String errorText = ScriptErrorOutput.of(
             output, errorOutput, McpServerConfig.ASTAH_API_SCRIPT_MAX_STDOUT_BYTES, "astah api script", notes);
         
-        if (error == null) {
+        if (error == null && abortFailure == null) {
             return Result.success(
                 value == null ? "" : String.valueOf(value),
                 output.toString(),
                 errorText);
             
+        } else if (error == null) {
+            // A script that finished is still a failed run when its transaction could not be aborted
+            return Result.failure(
+                withAbortFailureNote("The astah api script finished", abortFailure),
+                -1,
+                -1,
+                output.toString(),
+                errorText);
+            
         } else if (error instanceof ScriptException exception) {
             return Result.failure(
-                scriptErrorMessage(exception),
+                withAbortFailureNote(scriptErrorMessage(exception), abortFailure),
                 exception.getLineNumber(),
                 exception.getColumnNumber(),
                 output.toString(),
@@ -169,7 +236,7 @@ public class AstahApiScriptExecutor {
             
         } else {
             return Result.failure(
-                String.valueOf(error),
+                withAbortFailureNote(String.valueOf(error), abortFailure),
                 -1,
                 -1,
                 output.toString(),
@@ -177,34 +244,40 @@ public class AstahApiScriptExecutor {
         }
     }
     
-    // Safety net for editing astah api scripts that fail between beginTransaction and endTransaction
-    private static void abortDanglingTransaction(List<String> notes) {
+    // Safety net for editing astah api scripts that fail between beginTransaction and endTransaction.
+    // Returns why the abort failed, or null when there was nothing to abort or the abort succeeded.
+    private Throwable abortDanglingTransaction(List<String> notes) {
         try {
-            if (TransactionManager.isInTransaction()) {
-                TransactionManager.abortTransaction();
+            if (danglingTransaction.isOpen()) {
+                danglingTransaction.abort();
                 notes.add("A transaction left open by the astah api script was aborted.");
             }
+            return null;
             
         } catch (Throwable t) {
             // If the abort itself fails, every later edit would be blocked; make it visible.
             log.warn("Failed to abort a transaction left open by the astah api script", t);
             notes.add("Failed to abort a transaction left open by the astah api script: " + t);
+            return t;
         }
     }
     
-    private static ScriptEngine createEngine() {
-        // Use this bundle's class loader so the embedded Nashorn is found even though the JRE no longer ships an ECMAScript engine.
-        ScriptEngineManager manager = new ScriptEngineManager(AstahApiScriptExecutor.class.getClassLoader());
-        
-        ScriptEngine engine = manager.getEngineByName("JavaScript");
-        if (engine == null) {
-            engine = manager.getEngineByName("ECMAScript");
-        }
-        if (engine == null) {
-            engine = manager.getEngineByName("nashorn");
+    // The message says what a failed abort means for the model, because the message is what an agent reads first.
+    private static String withAbortFailureNote(String message, Throwable abortFailure) {
+        if (abortFailure == null) {
+            return message;
         }
         
-        return engine;
+        String note = "The transaction the astah api script left open could not be aborted (" + abortFailure
+                + "), so later edits may fail until it is closed. The script may have changed the model: what a transaction it ended itself changed is kept, and what the one left open changed may not have been discarded. Check the model before running the script again.";
+        String trimmed = message.stripTrailing();
+        if (trimmed.isEmpty()) {
+            return note;
+        }
+        if (trimmed.endsWith(".") || trimmed.endsWith("!") || trimmed.endsWith("?")) {
+            return trimmed + " " + note;
+        }
+        return trimmed + ". " + note;
     }
     
     private static String scriptErrorMessage(ScriptException exception) {

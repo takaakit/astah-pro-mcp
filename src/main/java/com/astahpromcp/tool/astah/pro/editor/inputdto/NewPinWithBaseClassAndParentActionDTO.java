@@ -9,7 +9,7 @@ public record NewPinWithBaseClassAndParentActionDTO(
     @JsonPropertyDescription("Base class identifier")
     String baseClassId,
     
-    @JsonPropertyDescription("Parent action identifier")
+    @JsonPropertyDescription("Parent action identifier: the presentation ID of an action on the target activity diagram.")
     String parentActionId,
     
     @JsonPropertyDescription("New pin name. An empty string is not allowed as a pin name.")

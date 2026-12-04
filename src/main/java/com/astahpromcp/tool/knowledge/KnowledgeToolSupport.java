@@ -30,9 +30,11 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Stream;
 
 @Slf4j
 public class KnowledgeToolSupport {
@@ -74,36 +76,53 @@ public class KnowledgeToolSupport {
     
     // As above, but converts only the pages in pageSelection, such as "145-226,307-354" (physical pages counted from 1).
     public static synchronized String convertPdfToMarkdown(Path pdfFile, Path outputDirectory, String outputBaseName, String pageSelection) throws IOException {
-        Config config = new Config();
-        config.setOutputFolder(outputDirectory.toString());
-        config.setGenerateMarkdown(true);
-        config.setGenerateJSON(false);
-        config.setImageOutput(Config.IMAGE_OUTPUT_OFF);
-        if (!pageSelection.isEmpty()) {
-            config.setPages(pageSelection);
+        Files.createDirectories(outputDirectory);
+        // The converter writes into a directory of its own, so that it never overwrites <outputBaseName>.md itself, as it would if the PDF were named <outputBaseName>.pdf
+        Path conversionDirectory = Files.createTempDirectory(outputDirectory, outputBaseName + "-conversion-");
+        try {
+            Config config = new Config();
+            config.setOutputFolder(conversionDirectory.toString());
+            config.setGenerateMarkdown(true);
+            config.setGenerateJSON(false);
+            config.setImageOutput(Config.IMAGE_OUTPUT_OFF);
+            if (!pageSelection.isEmpty()) {
+                config.setPages(pageSelection);
+            }
+            OpenDataLoaderPDF.processFile(pdfFile.toString(), config);
+
+            // OpenDataLoader PDF names the output <pdfBaseName>.md
+            String pdfFileName = pdfFile.getFileName().toString();
+            String generatedName = pdfFileName.replaceAll("(?i)\\.pdf$", "") + ".md";
+            Path generatedPath = conversionDirectory.resolve(generatedName);
+            String markdown = unescapeHtmlSpecialChars(Files.readString(generatedPath, StandardCharsets.UTF_8));
+
+            // OpenDataLoader PDF skips selected pages that the PDF does not have without telling, so an empty result is the only sign of a wrong selection
+            if (!pageSelection.isEmpty() && markdown.isBlank()) {
+                throw new IOException("No text was extracted from pages " + pageSelection + " of " + pdfFileName + ". The pages may be beyond the last page of the PDF.");
+            }
+
+            // Written back so that the saved file holds the same text this method returns, and only then renamed to <outputBaseName>.md, so that a reader of that file never sees half of it
+            Files.writeString(generatedPath, markdown, StandardCharsets.UTF_8);
+            Path outputPath = outputDirectory.resolve(outputBaseName + ".md");
+            Files.move(generatedPath, outputPath, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+            log.info("Markdown saved to file: {}", outputPath.toAbsolutePath());
+
+            return markdown;
+
+        } finally {
+            deleteDirectoryQuietly(conversionDirectory);
         }
-        OpenDataLoaderPDF.processFile(pdfFile.toString(), config);
-        
-        // OpenDataLoader PDF names the output <pdfBaseName>.md; rename it to <outputBaseName>.md
-        String pdfFileName = pdfFile.getFileName().toString();
-        String generatedName = pdfFileName.replaceAll("(?i)\\.pdf$", "") + ".md";
-        Path generatedPath = outputDirectory.resolve(generatedName);
-        Path outputPath = outputDirectory.resolve(outputBaseName + ".md");
-        if (!generatedPath.equals(outputPath)) {
-            Files.move(generatedPath, outputPath, StandardCopyOption.REPLACE_EXISTING);
+    }
+
+    // Deletes the directory and everything in it. A failure is logged and not thrown, so that it never hides the outcome of the conversion.
+    private static void deleteDirectoryQuietly(Path directory) {
+        try (Stream<Path> paths = Files.walk(directory)) {
+            for (Path path : paths.sorted(Comparator.reverseOrder()).toList()) {
+                Files.deleteIfExists(path);
+            }
+        } catch (IOException e) {
+            log.warn("Failed to delete the conversion directory {}", directory, e);
         }
-        
-        // Written back so that the saved file holds the same text this method returns
-        String markdown = unescapeHtmlSpecialChars(Files.readString(outputPath, StandardCharsets.UTF_8));
-        
-        // OpenDataLoader PDF skips selected pages that the PDF does not have without telling, so an empty result is the only sign of a wrong selection
-        if (!pageSelection.isEmpty() && markdown.isBlank()) {
-            throw new IOException("No text was extracted from pages " + pageSelection + " of " + pdfFileName + ". The pages may be beyond the last page of the PDF.");
-        }
-        Files.writeString(outputPath, markdown, StandardCharsets.UTF_8);
-        log.info("Markdown saved to file: {}", outputPath.toAbsolutePath());
-        
-        return markdown;
     }
     
     // Reverts the escaping OpenDataLoader PDF applies to '<', '>' and '&' for HTML renderers.
@@ -123,11 +142,20 @@ public class KnowledgeToolSupport {
         Files.createDirectories(outputDirectory);
         // A name of its own, so that two conversions into the same directory never overwrite or delete each other's PDF
         Path pdfPath = Files.createTempFile(outputDirectory, outputBaseName + "-", ".pdf");
-        Files.write(pdfPath, pdfBytes);
         try {
+            Files.write(pdfPath, pdfBytes);
             return convertPdfToMarkdown(pdfPath, outputDirectory, outputBaseName, pageSelection);
         } finally {
-            Files.deleteIfExists(pdfPath);
+            deleteFileQuietly(pdfPath);
+        }
+    }
+
+    // Deletes the file if it exists. A failure is logged and not thrown, so that it never hides the outcome of the conversion.
+    private static void deleteFileQuietly(Path file) {
+        try {
+            Files.deleteIfExists(file);
+        } catch (IOException e) {
+            log.warn("Failed to delete the temporary file {}", file, e);
         }
     }
     

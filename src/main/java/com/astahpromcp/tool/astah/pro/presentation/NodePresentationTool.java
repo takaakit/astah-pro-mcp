@@ -66,7 +66,7 @@ public class NodePresentationTool extends AstahToolProvider {
             
             ToolSupport.toolDefinitionReturningDtoAndContents(
                 "set_node_prst_location",
-                "Set the location (specified by x and y coordinates) of the specified node presentation (specified by ID), and return its rectangle after setting along with the updated diagram image in low resolution. For a lifeline, the specified Y coordinate is ignored.",
+                "Set the location (specified by x and y coordinates) of the specified node presentation (specified by ID), and return its rectangle after setting along with the updated diagram image in low resolution. For a lifeline, the specified Y coordinate is ignored. On a sequence diagram, a note, a text, a rectangle or an image cannot be moved: delete it and create it again where you want it.",
                 this::setNodePresentationLocation,
                 NodePresentationWithLocationDTO.class,
                 RectangleDTO.class),
@@ -112,7 +112,7 @@ public class NodePresentationTool extends AstahToolProvider {
             if (Type.COMBINED_FRAGMENT.matches(astahNodePresentation.getType())) {
                 throw new InvalidEditingException(
                     e.getKey(),
-                    e.getMessage() + " A combined fragment cannot be moved or resized. Change its height with set_height_of_interaction_operand, and its location or width as dgm_guide describes.");
+                    e.getMessage() + " A combined fragment cannot be moved or resized. To change its location, width or height, create it again as dgm_guide describes.");
             } else {
                 throw new InvalidEditingException(
                     e.getKey(),
@@ -153,7 +153,7 @@ public class NodePresentationTool extends AstahToolProvider {
             if (Type.COMBINED_FRAGMENT.matches(astahNodePresentation.getType())) {
                 throw new InvalidEditingException(
                     e.getKey(),
-                    e.getMessage() + " A combined fragment cannot be moved or resized. Change its height with set_height_of_interaction_operand, and its location or width as dgm_guide describes.");
+                    e.getMessage() + " A combined fragment cannot be moved or resized. To change its location, width or height, create it again as dgm_guide describes.");
             } else if (InvalidEditingException.UNSUPPORTED_ELEMENT_ERROR_KEY.equals(e.getKey())) {
                 throw new InvalidEditingException(
                     e.getKey(),
@@ -202,7 +202,7 @@ public class NodePresentationTool extends AstahToolProvider {
             if (Type.COMBINED_FRAGMENT.matches(astahNodePresentation.getType())) {
                 throw new InvalidEditingException(
                     e.getKey(),
-                    e.getMessage() + " A combined fragment cannot be moved or resized. Change its height with set_height_of_interaction_operand, and its location or width as dgm_guide describes.");
+                    e.getMessage() + " A combined fragment cannot be moved or resized. To change its location, width or height, create it again as dgm_guide describes.");
             } else if (InvalidEditingException.UNSUPPORTED_ELEMENT_ERROR_KEY.equals(e.getKey())) {
                 throw new InvalidEditingException(
                     e.getKey(),

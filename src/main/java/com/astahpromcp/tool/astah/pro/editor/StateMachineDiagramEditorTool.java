@@ -56,7 +56,7 @@ public class StateMachineDiagramEditorTool extends AstahToolProvider {
             
             ToolSupport.toolDefinitionReturningDtoAndContents(
                 "delete_region",
-                "Delete the specified region (specified by 0-based index) in the parent state (specified by node presentation ID) on the specified state machine diagram (specified by ID), and return the parent node presentation along with the updated diagram image in low resolution. Note that this is not a layout operation: the states and pseudostates in the region, including those nested in them, are deleted together with their model elements, as are the transitions connected to them, even those that cross the boundary of the parent state. Deleting the last region of a state turns it into a simple state.",
+                "Delete the specified region (specified by 0-based index) in the parent state (specified by node presentation ID) on the specified state machine diagram (specified by ID), and return the parent node presentation along with the updated diagram image in low resolution. Note that this is not a layout operation: the states and pseudostates in the region, including those nested in them, are deleted together with their model elements, as are the transitions connected to them, even those that cross the boundary of the parent state. Deleting one of two regions leaves a single, undivided region, which 'get_state_info' reports as the parent state itself; if that region is empty, the state becomes a simple state.",
                 this::deleteRegion,
                 DeleteRegionDTO.class,
                 NodePresentationDTO.class),
@@ -171,12 +171,13 @@ public class StateMachineDiagramEditorTool extends AstahToolProvider {
             stateMachineDiagramEditor.addRegion(
                 astahParentNodePresentation,
                 param.isHorizontal());
+            
+            // Checked before the edit is committed, so that an edit Astah refused is rolled back, as it is inside an mcp tool script, instead of committed with nothing in it.
+            int regionCountAfter = astahParentState.getRegionSize();
+            if (regionCountAfter <= regionCountBefore) {
+                throw new RuntimeException("No region was added to the state (the region count stays " + regionCountBefore + "). Astah cannot add a region to this state in its current configuration.");
+            }
         });
-        
-        int regionCountAfter = astahParentState.getRegionSize();
-        if (regionCountAfter <= regionCountBefore) {
-            throw new RuntimeException("No region was added to the state (the region count stays " + regionCountBefore + "). Astah cannot add a region to this state in its current configuration.");
-        }
         
         NodePresentationDTO dto = NodePresentationDTOAssembler.toDTO(astahParentNodePresentation);
         

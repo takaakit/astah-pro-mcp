@@ -2,6 +2,8 @@ package com.astahpromcp.tool.astah.pro.project;
 
 import com.astahpromcp.tool.JsonSupport;
 
+import java.io.OutputStream;
+import java.security.DigestOutputStream;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
@@ -25,17 +27,22 @@ record ListSnapshot<T>(String id, List<List<T>> chunks) {
             chunks.add(List.of());
         }
         
-        // The JSON of the DTOs covers exactly what the list shows, so a change the list does not show leaves the ID as it was
-        byte[] digest;
+        return new ListSnapshot<>(idOf(items), List.copyOf(chunks));
+    }
+
+    // The JSON of the DTOs covers exactly what the list shows, so a change the list does not show leaves the ID as it was.
+    static String idOf(List<?> items) {
+        MessageDigest digest;
         try {
-            digest = MessageDigest.getInstance("SHA-256").digest(JsonSupport.OBJ_MAPPER.writeValueAsBytes(items));
-            
+            digest = MessageDigest.getInstance("SHA-256");
+
         } catch (NoSuchAlgorithmException e) {
             // Every Java platform is required to provide SHA-256
             throw new IllegalStateException("SHA-256 is not available.", e);
         }
-        
-        return new ListSnapshot<>(HexFormat.of().formatHex(digest, 0, ID_BYTES), List.copyOf(chunks));
+
+        JsonSupport.OBJ_MAPPER.writeValue(new DigestOutputStream(OutputStream.nullOutputStream(), digest), items);
+        return HexFormat.of().formatHex(digest.digest(), 0, ID_BYTES);
     }
     
     // The chunk at the index, provided this is still the list the snapshot ID was issued for

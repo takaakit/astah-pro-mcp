@@ -57,21 +57,35 @@ public final class TransactionSupport {
             
         } else {
             transactionManager.beginTransaction();
+            T result;
             try {
-                T result = action.execute();
+                result = action.execute();
                 transactionManager.endTransaction();
-                return result;
                 
             } catch (Throwable t) {
-                try {
-                    if (transactionManager.isInTransaction()) {
-                        transactionManager.abortTransaction();
-                    }
-                } catch (Throwable abortFailure) {
-                    log.warn("Failed to abort the transaction after a failed edit", abortFailure);
+                if (!abortAfterFailure()) {
+                    CallModelChanges.recordUnconfirmedRollback();
                 }
                 throw t;
             }
+            // Recorded only once the commit has returned: whatever fails after this point leaves the edit in the model, which the error response of a direct call then says.
+            CallModelChanges.recordCommit(result);
+            return result;
+        }
+    }
+    
+    // Abort the transaction that a failed edit or a failed commit left, and return whether the rollback is confirmed. Only an abort seen to succeed counts.
+    private boolean abortAfterFailure() {
+        try {
+            if (transactionManager.isInTransaction()) {
+                transactionManager.abortTransaction();
+                return true;
+            }
+            return false;
+            
+        } catch (Throwable abortFailure) {
+            log.warn("Failed to abort the transaction after a failed edit", abortFailure);
+            return false;
         }
     }
     

@@ -50,6 +50,16 @@ public class PdfConversionTest {
     }
     
     @Test
+    void convertPdfToMarkdown_ng_removesTheTemporaryPdfWhenWritingItFails() throws Exception {
+        Path output = directory.resolve("nested");
+
+        // Files.write rejects null only after the temporary PDF has been created, which stands in for a write that fails partway, on a full disk for example
+        assertThrows(NullPointerException.class, () -> KnowledgeToolSupport.convertPdfToMarkdown((byte[]) null, output, "guide"));
+
+        assertEquals(List.of(), fileNamesIn(output), "The temporary PDF must be gone although it was never converted");
+    }
+
+    @Test
     void convertPdfToMarkdown_ok_preservesOclOperators() throws Exception {
         String ocl = "self.employees->size() <> 0 and a <= b & c";
         
@@ -81,7 +91,44 @@ public class PdfConversionTest {
         
         assertTrue(e.getMessage().contains("3-4"), e.getMessage());
     }
-    
+
+    @Test
+    void convertPdfToMarkdown_ng_keepsTheEarlierMarkdownWhenThePagesAreBeyondTheLastPage() throws Exception {
+        KnowledgeToolSupport.convertPdfToMarkdown(documentBytes(), directory, "excerpt", "1-2");
+        byte[] earlier = Files.readAllBytes(directory.resolve("excerpt.md"));
+
+        assertThrows(IOException.class, () -> KnowledgeToolSupport.convertPdfToMarkdown(documentBytes(), directory, "excerpt", "3-4"));
+
+        assertArrayEquals(earlier, Files.readAllBytes(directory.resolve("excerpt.md")));
+        assertEquals(List.of("excerpt.md"), fileNamesIn(directory), "Nothing the failed conversion made may be left");
+    }
+
+    @Test
+    void convertPdfToMarkdown_ng_leavesNoMarkdownWhenThereWasNone() throws Exception {
+        assertThrows(IOException.class, () -> KnowledgeToolSupport.convertPdfToMarkdown(documentBytes(), directory, "excerpt", "3-4"));
+
+        assertEquals(List.of(), fileNamesIn(directory), "Neither an empty Markdown nor anything else the failed conversion made may be left");
+    }
+
+    @Test
+    void convertPdfToMarkdown_ng_keepsTheEarlierMarkdownOfAPdfWithTheSameBaseName() throws Exception {
+        Path pdf = directory.resolve("guide.pdf");
+        Files.write(pdf, documentBytes());
+        KnowledgeToolSupport.convertPdfToMarkdown(pdf, directory, "guide");
+        byte[] earlier = Files.readAllBytes(directory.resolve("guide.md"));
+
+        assertThrows(IOException.class, () -> KnowledgeToolSupport.convertPdfToMarkdown(pdf, directory, "guide", "3-4"));
+
+        assertArrayEquals(earlier, Files.readAllBytes(directory.resolve("guide.md")));
+        assertEquals(List.of("guide.md", "guide.pdf"), fileNamesIn(directory));
+    }
+
+    private static List<String> fileNamesIn(Path directory) throws IOException {
+        try (Stream<Path> files = Files.list(directory)) {
+            return files.map(file -> file.getFileName().toString()).sorted().toList();
+        }
+    }
+
     private static void assertContent(String markdown) {
         int first = markdown.indexOf("First page content");
         int second = markdown.indexOf("Second page content");

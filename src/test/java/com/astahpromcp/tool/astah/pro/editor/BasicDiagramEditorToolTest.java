@@ -165,11 +165,13 @@ public class BasicDiagramEditorToolTest {
         // ----------------------------------------
         // Call createNote()
         // ----------------------------------------
-        Exception exception = assertThrows(Exception.class, () -> TestSupport.instance().invokeToolMethodReturningDtoAndContents(
-            createNote,
-            tool,
-            inputDTO,
-            NodePresentationDTO.class));
+        Exception exception = assertThrows(Exception.class, () -> {
+            TestSupport.instance().invokeToolMethodReturningDtoAndContents(
+                createNote,
+                tool,
+                inputDTO,
+                NodePresentationDTO.class);
+        });
         
         // Check exception
         String message = exception.getCause().getMessage();
@@ -189,7 +191,7 @@ public class BasicDiagramEditorToolTest {
             ISequenceDiagram.class,
             "Sequence Diagram0");
         
-        // Create input DTO, with line breaks that keep every line within the limit
+        // Create input DTO
         NewNoteDTO inputDTO = new NewNoteDTO(
             sequenceDiagram.getId(),
             "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n"
@@ -224,7 +226,7 @@ public class BasicDiagramEditorToolTest {
             "Note",
             "Note0");
         
-        // Get class (node presentation)
+        // Get node presentation
         INodePresentation astahClassFoo = (INodePresentation) TestSupport.instance().getPresentationByTypeAndLabel(
             "Class",
             "Foo");
@@ -250,65 +252,250 @@ public class BasicDiagramEditorToolTest {
     
     @Test
     void createNoteAnchor_ng_noteOnAnotherDiagram() throws Exception {
+        // Get class diagram
+        IClassDiagram classDiagram = (IClassDiagram) TestSupport.instance().getNamedElementByClassAndName(
+            IClassDiagram.class,
+            "Class Diagram0");
+        
+        // Draw elements
         INodePresentation[] elsewhere = drawNoteAndClassOnAnotherDiagram();
         
-        assertNoteAnchorRejected(
-            elsewhere[0],
-            getNodePresentation("Class", "Foo"),
-            "'Another Class Diagram'");
+        // Get node presentation
+        INodePresentation foo = (INodePresentation) TestSupport.instance().getPresentationByTypeAndLabel(
+            "Class",
+            "Foo");
+        
+        int noteLinksBefore = elsewhere[0].getLinks().length;
+        int targetLinksBefore = foo.getLinks().length;
+        
+        // ----------------------------------------
+        // Call createNoteAnchor()
+        // ----------------------------------------
+        Exception exception = assertThrows(Exception.class, () -> {
+            TestSupport.instance().invokeToolMethodReturningDtoAndContents(
+                createNoteAnchor,
+                tool,
+                new NewNoteAnchorDTO(classDiagram.getId(), elsewhere[0].getID(), foo.getID()),
+                LinkPresentationDTO.class);
+        });
+        
+        // Check exception
+        assertInstanceOf(IllegalArgumentException.class, exception.getCause());
+        assertTrue(exception.getCause().getMessage().contains("'Another Class Diagram'"), exception.getCause().getMessage());
+        
+        // Check no note anchor is created
+        assertEquals(noteLinksBefore, elsewhere[0].getLinks().length);
+        assertEquals(targetLinksBefore, foo.getLinks().length);
     }
     
     @Test
     void createNoteAnchor_ng_targetOnAnotherDiagram() throws Exception {
+        // Get class diagram
+        IClassDiagram classDiagram = (IClassDiagram) TestSupport.instance().getNamedElementByClassAndName(
+            IClassDiagram.class,
+            "Class Diagram0");
+        
+        // Draw elements
         INodePresentation[] elsewhere = drawNoteAndClassOnAnotherDiagram();
         
-        assertNoteAnchorRejected(
-            getNodePresentation("Note", "Note0"),
-            elsewhere[1],
-            "'Another Class Diagram'");
+        // Get note
+        INodePresentation note = (INodePresentation) TestSupport.instance().getPresentationByTypeAndLabel(
+            "Note",
+            "Note0");
+        
+        int noteLinksBefore = note.getLinks().length;
+        int targetLinksBefore = elsewhere[1].getLinks().length;
+        
+        // ----------------------------------------
+        // Call createNoteAnchor()
+        // ----------------------------------------
+        Exception exception = assertThrows(Exception.class, () -> {
+            TestSupport.instance().invokeToolMethodReturningDtoAndContents(
+                createNoteAnchor,
+                tool,
+                new NewNoteAnchorDTO(classDiagram.getId(), note.getID(), elsewhere[1].getID()),
+                LinkPresentationDTO.class);
+        });
+        
+        // Check exception
+        assertInstanceOf(IllegalArgumentException.class, exception.getCause());
+        assertTrue(exception.getCause().getMessage().contains("'Another Class Diagram'"), exception.getCause().getMessage());
+        
+        // Check no note anchor is created
+        assertEquals(noteLinksBefore, note.getLinks().length);
+        assertEquals(targetLinksBefore, elsewhere[1].getLinks().length);
     }
     
     @Test
     void createNoteAnchor_ng_bothOnAnotherDiagram() throws Exception {
+        // Get class diagram
+        IClassDiagram classDiagram = (IClassDiagram) TestSupport.instance().getNamedElementByClassAndName(
+            IClassDiagram.class,
+            "Class Diagram0");
+        
+        // Draw elements
         INodePresentation[] elsewhere = drawNoteAndClassOnAnotherDiagram();
         
+        int noteLinksBefore = elsewhere[0].getLinks().length;
+        int targetLinksBefore = elsewhere[1].getLinks().length;
+        
+        // ----------------------------------------
+        // Call createNoteAnchor()
+        // ----------------------------------------
         // Astah would draw the anchor on the target diagram, where neither end is
-        assertNoteAnchorRejected(
-            elsewhere[0],
-            elsewhere[1],
-            "'Another Class Diagram'");
+        Exception exception = assertThrows(Exception.class, () -> {
+            TestSupport.instance().invokeToolMethodReturningDtoAndContents(
+                createNoteAnchor,
+                tool,
+                new NewNoteAnchorDTO(classDiagram.getId(), elsewhere[0].getID(), elsewhere[1].getID()),
+                LinkPresentationDTO.class);
+        });
+        
+        // Check exception
+        assertInstanceOf(IllegalArgumentException.class, exception.getCause());
+        assertTrue(exception.getCause().getMessage().contains("'Another Class Diagram'"), exception.getCause().getMessage());
+        
+        // Check no note anchor is created
+        assertEquals(noteLinksBefore, elsewhere[0].getLinks().length);
+        assertEquals(targetLinksBefore, elsewhere[1].getLinks().length);
     }
     
     @Test
     void createNoteAnchor_ng_notANote() throws Exception {
-        assertNoteAnchorRejected(
-            getNodePresentation("Class", "Foo"),
-            getNodePresentation("Note", "Note0"),
-            "is not a note");
+        // Get class diagram
+        IClassDiagram classDiagram = (IClassDiagram) TestSupport.instance().getNamedElementByClassAndName(
+            IClassDiagram.class,
+            "Class Diagram0");
+        
+        // Get node presentation
+        INodePresentation foo = (INodePresentation) TestSupport.instance().getPresentationByTypeAndLabel(
+            "Class",
+            "Foo");
+        
+        // Get note
+        INodePresentation note = (INodePresentation) TestSupport.instance().getPresentationByTypeAndLabel(
+            "Note",
+            "Note0");
+        
+        int noteLinksBefore = foo.getLinks().length;
+        int targetLinksBefore = note.getLinks().length;
+        
+        // ----------------------------------------
+        // Call createNoteAnchor()
+        // ----------------------------------------
+        Exception exception = assertThrows(Exception.class, () -> {
+            TestSupport.instance().invokeToolMethodReturningDtoAndContents(
+                createNoteAnchor,
+                tool,
+                new NewNoteAnchorDTO(classDiagram.getId(), foo.getID(), note.getID()),
+                LinkPresentationDTO.class);
+        });
+        
+        // Check exception
+        assertInstanceOf(IllegalArgumentException.class, exception.getCause());
+        assertTrue(exception.getCause().getMessage().contains("is not a note"), exception.getCause().getMessage());
+        
+        // Check no note anchor is created
+        assertEquals(noteLinksBefore, foo.getLinks().length);
+        assertEquals(targetLinksBefore, note.getLinks().length);
     }
     
     @Test
     void createNoteAnchor_ng_alreadyAnchored() throws Exception {
-        INodePresentation note = getNodePresentation("Note", "Note0");
-        INodePresentation foo = getNodePresentation("Class", "Foo");
-        String anchorId = invokeCreateNoteAnchor(note, foo).presentation().id();
+        // Get class diagram
+        IClassDiagram classDiagram = (IClassDiagram) TestSupport.instance().getNamedElementByClassAndName(
+            IClassDiagram.class,
+            "Class Diagram0");
         
-        assertNoteAnchorRejected(note, foo, anchorId);
+        // Get note
+        INodePresentation note = (INodePresentation) TestSupport.instance().getPresentationByTypeAndLabel(
+            "Note",
+            "Note0");
+        
+        // Get node presentation
+        INodePresentation foo = (INodePresentation) TestSupport.instance().getPresentationByTypeAndLabel(
+            "Class",
+            "Foo");
+        
+        // Create note anchor
+        String anchorId = TestSupport.instance().invokeToolMethodReturningDtoAndContents(
+            createNoteAnchor,
+            tool,
+            new NewNoteAnchorDTO(classDiagram.getId(), note.getID(), foo.getID()),
+            LinkPresentationDTO.class).presentation().id();
+        
+        int noteLinksBefore = note.getLinks().length;
+        int targetLinksBefore = foo.getLinks().length;
+        
+        // ----------------------------------------
+        // Call createNoteAnchor()
+        // ----------------------------------------
+        Exception exception = assertThrows(Exception.class, () -> {
+            TestSupport.instance().invokeToolMethodReturningDtoAndContents(
+                createNoteAnchor,
+                tool,
+                new NewNoteAnchorDTO(classDiagram.getId(), note.getID(), foo.getID()),
+                LinkPresentationDTO.class);
+        });
+        
+        // Check exception
+        assertInstanceOf(IllegalArgumentException.class, exception.getCause());
+        assertTrue(exception.getCause().getMessage().contains(anchorId), exception.getCause().getMessage());
+        
+        // Check no note anchor is created
+        assertEquals(noteLinksBefore, note.getLinks().length);
+        assertEquals(targetLinksBefore, foo.getLinks().length);
     }
     
     @Test
     void createNoteAnchor_ng_alreadyAnchoredFromTheOtherNote() throws Exception {
-        INodePresentation note = getNodePresentation("Note", "Note0");
+        // Get class diagram
+        IClassDiagram classDiagram = (IClassDiagram) TestSupport.instance().getNamedElementByClassAndName(
+            IClassDiagram.class,
+            "Class Diagram0");
+        
+        // Get note
+        INodePresentation note = (INodePresentation) TestSupport.instance().getPresentationByTypeAndLabel(
+            "Note",
+            "Note0");
+        
+        // Create note
         INodePresentation otherNote = (INodePresentation) TestSupport.instance().getPresentationById(
             TestSupport.instance().invokeToolMethodReturningDtoAndContents(
                 createNote,
                 tool,
-                new NewNoteDTO(getClassDiagram0().getId(), "Other Note", 100, 300),
+                new NewNoteDTO(classDiagram.getId(), "Other Note", 100, 300),
                 NodePresentationDTO.class).presentation().id());
-        String anchorId = invokeCreateNoteAnchor(note, otherNote).presentation().id();
         
+        // Create note anchor
+        String anchorId = TestSupport.instance().invokeToolMethodReturningDtoAndContents(
+            createNoteAnchor,
+            tool,
+            new NewNoteAnchorDTO(classDiagram.getId(), note.getID(), otherNote.getID()),
+            LinkPresentationDTO.class).presentation().id();
+        
+        int noteLinksBefore = otherNote.getLinks().length;
+        int targetLinksBefore = note.getLinks().length;
+        
+        // ----------------------------------------
+        // Call createNoteAnchor()
+        // ----------------------------------------
         // A note anchor has no direction, so the reversed pair is the same anchor
-        assertNoteAnchorRejected(otherNote, note, anchorId);
+        Exception exception = assertThrows(Exception.class, () -> {
+            TestSupport.instance().invokeToolMethodReturningDtoAndContents(
+                createNoteAnchor,
+                tool,
+                new NewNoteAnchorDTO(classDiagram.getId(), otherNote.getID(), note.getID()),
+                LinkPresentationDTO.class);
+        });
+        
+        // Check exception
+        assertInstanceOf(IllegalArgumentException.class, exception.getCause());
+        assertTrue(exception.getCause().getMessage().contains(anchorId), exception.getCause().getMessage());
+        
+        // Check no note anchor is created
+        assertEquals(noteLinksBefore, otherNote.getLinks().length);
+        assertEquals(targetLinksBefore, note.getLinks().length);
     }
     
     @Test
@@ -345,32 +532,6 @@ public class BasicDiagramEditorToolTest {
         assertEquals(notesBefore + 1, countNotes(classDiagram), "The note must be created exactly once");
     }
     
-    private void assertNoteAnchorRejected(INodePresentation note, INodePresentation target, String expectedMessagePart) throws Exception {
-        int noteLinksBefore = note.getLinks().length;
-        int targetLinksBefore = target.getLinks().length;
-        
-        // ----------------------------------------
-        // Call createNoteAnchor()
-        // ----------------------------------------
-        Exception exception = assertThrows(Exception.class, () -> invokeCreateNoteAnchor(note, target));
-        
-        // Check exception
-        IllegalArgumentException cause = assertInstanceOf(IllegalArgumentException.class, exception.getCause());
-        assertTrue(cause.getMessage().contains(expectedMessagePart), cause.getMessage());
-        
-        // Check no note anchor is created
-        assertEquals(noteLinksBefore, note.getLinks().length);
-        assertEquals(targetLinksBefore, target.getLinks().length);
-    }
-    
-    private LinkPresentationDTO invokeCreateNoteAnchor(INodePresentation note, INodePresentation target) throws Exception {
-        return TestSupport.instance().invokeToolMethodReturningDtoAndContents(
-            createNoteAnchor,
-            tool,
-            new NewNoteAnchorDTO(getClassDiagram0().getId(), note.getID(), target.getID()),
-            LinkPresentationDTO.class);
-    }
-    
     private INodePresentation[] drawNoteAndClassOnAnotherDiagram() throws Exception {
         return new TransactionSupport(projectAccessor.getTransactionManager()).call(() -> {
             IClass clazz = projectAccessor.getModelEditorFactory().getBasicModelEditor().createClass(projectAccessor.getProject(), "Elsewhere");
@@ -381,16 +542,6 @@ public class BasicDiagramEditorToolTest {
                 classDiagramEditor.createNodePresentation(clazz, new Point2D.Double(200, 0))
             };
         });
-    }
-    
-    private static IClassDiagram getClassDiagram0() {
-        return (IClassDiagram) TestSupport.instance().getNamedElementByClassAndName(
-            IClassDiagram.class,
-            "Class Diagram0");
-    }
-    
-    private static INodePresentation getNodePresentation(String type, String label) {
-        return (INodePresentation) TestSupport.instance().getPresentationByTypeAndLabel(type, label);
     }
     
     private static McpSchema.CallToolResult call(BasicDiagramEditorTool tool, String toolName, Map<String, Object> arguments) {

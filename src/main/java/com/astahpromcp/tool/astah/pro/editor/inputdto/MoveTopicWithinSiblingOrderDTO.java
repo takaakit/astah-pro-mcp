@@ -9,7 +9,7 @@ public record MoveTopicWithinSiblingOrderDTO(
     @JsonPropertyDescription("Target topic (node presentation) identifier to move")
     String targetTopicId,
     
-    @JsonPropertyDescription("New index within sibling topics (0-based)")
+    @JsonPropertyDescription("New index within sibling topics (0-based). Must be 0 or greater; an index past the last sibling moves the topic to the end.")
     int newSiblingIndex
 ) {
 }

@@ -17,7 +17,6 @@ import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
-import java.util.regex.Pattern;
 
 // The working directory of the architecture scenario analysis and the files in it.
 @Slf4j
@@ -34,7 +33,7 @@ final class ArchitectureScenarioFiles {
     private static final DateTimeFormatter SET_ASIDE_DIRECTORY_TIMESTAMP = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss");
 
     // The heading that step 6 of the evaluation adds to the evaluation results file when it hands over to the steps for after editing
-    private static final Pattern CHANGES_AFTER_THE_EVALUATION = Pattern.compile("^#[ \\t]+Changes After the Evaluation[ \\t]*#*[ \\t]*$", Pattern.CASE_INSENSITIVE | Pattern.MULTILINE);
+    private static final String CHANGES_AFTER_THE_EVALUATION = "changes after the evaluation";
 
     // How far the architecture scenario development has got, judged from the contents of the scenario file
     enum State {
@@ -107,8 +106,13 @@ final class ArchitectureScenarioFiles {
         return Files.isRegularFile(evaluationResultsFile());
     }
 
+    // Whether the evaluation has written its improvements
+    boolean architectureImprovementsFileExists() {
+        return Files.isRegularFile(architectureImprovementsFile());
+    }
+
     // Whether the evaluation has been handed over to the steps for after editing, which its step 6 marks with a heading in the evaluation results file.
-    // Only that heading, which is ASCII, is looked for, so a file that is not valid UTF-8 is read all the same. A file that cannot be read counts as not handed over: the evaluation steps then tell the AI agent to look for the heading itself.
+    // The heading is found as EvaluationFileCheck finds the sections of the file, so that the two never disagree: one in a fenced code block, such as an example of the format, does not count.
     boolean evaluationHandedOver() {
         if (!evaluationResultsFileExists()) {
             return false;
@@ -116,7 +120,7 @@ final class ArchitectureScenarioFiles {
 
         try {
             String contents = new String(Files.readAllBytes(evaluationResultsFile()), StandardCharsets.UTF_8);
-            return CHANGES_AFTER_THE_EVALUATION.matcher(contents).find();
+            return ScenarioFileCheck.split(List.of(contents.split("\\R", -1)), 1).get(CHANGES_AFTER_THE_EVALUATION) != null;
         } catch (IOException e) {
             log.warn("Failed to read the evaluation results file: {}", evaluationResultsFile(), e);
             return false;

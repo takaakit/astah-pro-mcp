@@ -82,6 +82,9 @@ public class LifelineTool extends AstahToolProvider {
     }
     
     private NodePresentationDTO setLength(LifelineWithLengthDTO param) throws Exception {
+        if (param.length() <= 0) {
+            throw new IllegalArgumentException("The length of a lifeline must be greater than 0: " + param.length());
+        }
         INodePresentation astahLifelinePresentation = astahProToolSupport.getNodePresentation(param.targetLifelineNodePresentationId());
         if (!Type.LIFELINE.matches(astahLifelinePresentation.getType())) {
             throw new IllegalArgumentException("Lifeline node must be one of the following node presentation types: Lifeline.");
@@ -91,9 +94,14 @@ public class LifelineTool extends AstahToolProvider {
             try {
                 astahLifelinePresentation.setProperty(Key.LIFELINE_LENGTH, String.valueOf(param.length()));
             } catch (InvalidEditingException e) {
-                throw new IllegalArgumentException(String.format(
-                    "Cannot set the length of the lifeline '%s' to %d: it is too short for what is on the lifeline (current length: %s).",
-                    astahLifelinePresentation.getLabel(), param.length(), astahLifelinePresentation.getProperty(Key.LIFELINE_LENGTH)));
+                // Astah rejects a positive length with PARAMETER_ERROR_KEY only when it is too short: shorter than what is on the lifeline, or than the minimum length.
+                if (!InvalidEditingException.PARAMETER_ERROR_KEY.equals(e.getKey())) {
+                    throw e;
+                } else {
+                    throw new IllegalArgumentException(String.format(
+                        "Cannot set the length of the lifeline '%s' to %d: it is too short (current length: %s). A lifeline cannot end above what is on it, nor be shorter than the minimum length Astah allows.",
+                        astahLifelinePresentation.getLabel(), param.length(), astahLifelinePresentation.getProperty(Key.LIFELINE_LENGTH)), e);
+                }
             }
         });
         

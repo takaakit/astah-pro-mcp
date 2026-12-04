@@ -30,7 +30,6 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -208,10 +207,12 @@ public class MindmapEditorToolTest {
     
     @Test
     void createTopic_ok() throws Exception {
-        // Get mind map diagram and root topic
+        // Get mind map diagram
         IMindMapDiagram mindMapDiagram = (IMindMapDiagram) TestSupport.instance().getNamedElementByClassAndName(
             IMindMapDiagram.class,
             "Mindmap0");
+        
+        // Get root topic
         INodePresentation rootTopic = mindMapDiagram.getRoot();
         
         // Create input DTO
@@ -235,18 +236,24 @@ public class MindmapEditorToolTest {
     
     @Test
     void createTopic_ng_parentIsNotTopic() throws Exception {
-        // Get mind map diagram and a child topic of the root topic
+        // Get mind map diagram
         IMindMapDiagram mindMapDiagram = (IMindMapDiagram) TestSupport.instance().getNamedElementByClassAndName(
             IMindMapDiagram.class,
             "Mindmap0");
-        INodePresentation childTopic = createChildTopicOfRoot(mindMapDiagram, "Test Bounded Topic");
         
-        // Show a boundary, which is a node on the same mind map diagram but not a topic
+        // Get topic
+        INodePresentation topic = (INodePresentation) TestSupport.instance().getPresentationByTypeAndLabel(
+            "Topic",
+            "Topic0");
+        
+        // Show boundary
         TestSupport.instance().invokeToolMethodReturningDtoAndContents(
             setBoundaryOfTopic,
             tool,
-            new TopicWithBoundaryVisibilityDTO(mindMapDiagram.getId(), childTopic.getID(), true),
+            new TopicWithBoundaryVisibilityDTO(mindMapDiagram.getId(), topic.getID(), true),
             NodePresentationDTO.class);
+        
+        // Get boundary
         IPresentation boundary = Arrays.stream(mindMapDiagram.getPresentations())
             .filter(presentation -> "MMBoundary".equals(presentation.getType()))
             .findFirst()
@@ -267,7 +274,7 @@ public class MindmapEditorToolTest {
         
         // Check exception
         assertInstanceOf(IllegalArgumentException.class, exception.getCause());
-        assertTrue(exception.getCause().getMessage().contains("The parent topic must be a topic on the target mind map diagram (actual type: MMBoundary, actual diagram: Mindmap0)."), exception.getCause().getMessage());
+        assertTrue(exception.getCause().getMessage().contains("The parent topic (ID: " + boundary.getID() + ") must be one of the following node presentation types: Topic (actual type: MMBoundary)."), exception.getCause().getMessage());
         
         // Check that nothing was drawn on the diagram
         assertEquals(presentationCountBefore, mindMapDiagram.getPresentations().length);
@@ -280,7 +287,7 @@ public class MindmapEditorToolTest {
             IMindMapDiagram.class,
             "Mindmap0");
         
-        // Another mind map diagram, whose root topic an agent may pass by mistake
+        // Create another mind map diagram
         TestSupport.instance().invokeToolMethodReturningDto(
             createMindmapDiagram,
             tool,
@@ -289,6 +296,8 @@ public class MindmapEditorToolTest {
         IMindMapDiagram anotherMindMapDiagram = (IMindMapDiagram) TestSupport.instance().getNamedElementByClassAndName(
             IMindMapDiagram.class,
             "Another Mind Map Diagram");
+        
+        // Get root topic
         INodePresentation anotherRootTopic = anotherMindMapDiagram.getRoot();
         
         int presentationCountBefore = mindMapDiagram.getPresentations().length;
@@ -307,7 +316,7 @@ public class MindmapEditorToolTest {
         
         // Check exception
         assertInstanceOf(IllegalArgumentException.class, exception.getCause());
-        assertTrue(exception.getCause().getMessage().contains("The parent topic must be a topic on the target mind map diagram (actual type: Topic, actual diagram: Another Mind Map Diagram)."), exception.getCause().getMessage());
+        assertTrue(exception.getCause().getMessage().contains("The parent topic (ID: " + anotherRootTopic.getID() + ") is on the diagram 'Another Mind Map Diagram' (ID: " + anotherMindMapDiagram.getId() + "), not on the target diagram 'Mindmap0' (ID: " + mindMapDiagram.getId() + ")."), exception.getCause().getMessage());
         
         // Check that nothing was drawn on either diagram
         assertEquals(presentationCountBefore, mindMapDiagram.getPresentations().length);
@@ -316,15 +325,18 @@ public class MindmapEditorToolTest {
     
     @Test
     void createTopicLink_ok() throws Exception {
-        // Get mind map diagram, root topic and a floating topic
+        // Get mind map diagram
         IMindMapDiagram mindMapDiagram = (IMindMapDiagram) TestSupport.instance().getNamedElementByClassAndName(
             IMindMapDiagram.class,
             "Mindmap0");
-        INodePresentation rootTopic = mindMapDiagram.getRoot();
-        INodePresentation[] floatingTopics = mindMapDiagram.getFloatingTopics();
         
-        assumeTrue(floatingTopics.length > 0, "Mindmap0 needs at least one floating topic");
-        INodePresentation floatingTopic = floatingTopics[0];
+        // Get root topic
+        INodePresentation rootTopic = mindMapDiagram.getRoot();
+        
+        // Get floating topic
+        INodePresentation floatingTopic = (INodePresentation) TestSupport.instance().getPresentationByTypeAndLabel(
+            "Topic",
+            "FloatingTopic0");
         
         // Create input DTO
         NewLinkBetweenTopicsDTO inputDTO = new NewLinkBetweenTopicsDTO(
@@ -346,21 +358,72 @@ public class MindmapEditorToolTest {
     }
     
     @Test
-    void changeToFloatingTopic_ok() throws Exception {
-        // Get mind map diagram and a child topic (not root, not floating)
+    void createTopicLink_ng_topicsOnAnotherMindMap() throws Exception {
+        // Get mind map diagram
         IMindMapDiagram mindMapDiagram = (IMindMapDiagram) TestSupport.instance().getNamedElementByClassAndName(
             IMindMapDiagram.class,
             "Mindmap0");
-        INodePresentation rootTopic = mindMapDiagram.getRoot();
-        INodePresentation[] children = rootTopic.getChildren();
         
-        assumeTrue(children.length > 0, "Root topic needs at least one child for changeToFloatingTopic");
-        INodePresentation childTopic = children[0];
+        // Create another mind map diagram
+        TestSupport.instance().invokeToolMethodReturningDto(
+            createMindmapDiagram,
+            tool,
+            new NewDiagramInPackageDTO(projectAccessor.getProject().getId(), "Another Mind Map Diagram"),
+            DiagramDTO.class);
+        IMindMapDiagram anotherMindMapDiagram = (IMindMapDiagram) TestSupport.instance().getNamedElementByClassAndName(
+            IMindMapDiagram.class,
+            "Another Mind Map Diagram");
+        
+        // Get root topic
+        INodePresentation anotherRootTopic = anotherMindMapDiagram.getRoot();
+        
+        // Create floating topic
+        NodePresentationDTO anotherFloatingTopicDTO = TestSupport.instance().invokeToolMethodReturningDtoAndContents(
+            createFloatingTopic,
+            tool,
+            new NewFloatingTopicDTO(anotherMindMapDiagram.getId(), "Test Floating Topic", 200, 150),
+            NodePresentationDTO.class);
+        INodePresentation anotherFloatingTopic = findNodePresentation(anotherMindMapDiagram, anotherFloatingTopicDTO.presentation().id());
+        
+        int presentationCountBefore = mindMapDiagram.getPresentations().length;
+        int anotherPresentationCountBefore = anotherMindMapDiagram.getPresentations().length;
+        
+        // ----------------------------------------
+        // Call createTopicLink()
+        // ----------------------------------------
+        Exception exception = assertThrows(Exception.class, () -> {
+            TestSupport.instance().invokeToolMethodReturningDtoAndContents(
+                createTopicLink,
+                tool,
+                new NewLinkBetweenTopicsDTO(mindMapDiagram.getId(), anotherRootTopic.getID(), anotherFloatingTopic.getID()),
+                LinkPresentationDTO.class);
+        });
+        
+        // Check exception
+        assertInstanceOf(IllegalArgumentException.class, exception.getCause());
+        assertTrue(exception.getCause().getMessage().contains("The source topic (ID: " + anotherRootTopic.getID() + ") is on the diagram 'Another Mind Map Diagram' (ID: " + anotherMindMapDiagram.getId() + "), not on the target diagram 'Mindmap0' (ID: " + mindMapDiagram.getId() + ")."), exception.getCause().getMessage());
+        
+        // Check that nothing was drawn on either diagram
+        assertEquals(presentationCountBefore, mindMapDiagram.getPresentations().length);
+        assertEquals(anotherPresentationCountBefore, anotherMindMapDiagram.getPresentations().length);
+    }
+    
+    @Test
+    void changeToFloatingTopic_ok() throws Exception {
+        // Get mind map diagram
+        IMindMapDiagram mindMapDiagram = (IMindMapDiagram) TestSupport.instance().getNamedElementByClassAndName(
+            IMindMapDiagram.class,
+            "Mindmap0");
+        
+        // Get topic
+        INodePresentation topic = (INodePresentation) TestSupport.instance().getPresentationByTypeAndLabel(
+            "Topic",
+            "Topic0");
         
         // Create input DTO
         ChangeToFloatingTopicDTO inputDTO = new ChangeToFloatingTopicDTO(
             mindMapDiagram.getId(),
-            childTopic.getID());
+            topic.getID());
         
         // ----------------------------------------
         // Call changeToFloatingTopic()
@@ -376,17 +439,62 @@ public class MindmapEditorToolTest {
     }
     
     @Test
-    void changeParentOfTopic_ok() throws Exception {
-        // Get mind map diagram, target topic and new parent
+    void changeToFloatingTopic_ng_topicOnAnotherMindMap() throws Exception {
+        // Get mind map diagram
         IMindMapDiagram mindMapDiagram = (IMindMapDiagram) TestSupport.instance().getNamedElementByClassAndName(
             IMindMapDiagram.class,
             "Mindmap0");
-        INodePresentation rootTopic = mindMapDiagram.getRoot();
-        INodePresentation[] children = rootTopic.getChildren();
         
-        assumeTrue(children.length >= 2, "Root topic needs at least two children for changeParentOfTopic");
-        INodePresentation targetTopic = children[0];
-        INodePresentation newParentTopic = children[1];
+        // Create another mind map diagram
+        TestSupport.instance().invokeToolMethodReturningDto(
+            createMindmapDiagram,
+            tool,
+            new NewDiagramInPackageDTO(projectAccessor.getProject().getId(), "Another Mind Map Diagram"),
+            DiagramDTO.class);
+        IMindMapDiagram anotherMindMapDiagram = (IMindMapDiagram) TestSupport.instance().getNamedElementByClassAndName(
+            IMindMapDiagram.class,
+            "Another Mind Map Diagram");
+        
+        // Create topic
+        INodePresentation anotherChildTopic = createChildTopicOfRoot(anotherMindMapDiagram, "Test Child Topic");
+        
+        int floatingTopicCountBefore = anotherMindMapDiagram.getFloatingTopics().length;
+        
+        // ----------------------------------------
+        // Call changeToFloatingTopic()
+        // ----------------------------------------
+        Exception exception = assertThrows(Exception.class, () -> {
+            TestSupport.instance().invokeToolMethodReturningDtoAndContents(
+                changeToFloatingTopic,
+                tool,
+                new ChangeToFloatingTopicDTO(mindMapDiagram.getId(), anotherChildTopic.getID()),
+                NodePresentationDTO.class);
+        });
+        
+        // Check exception
+        assertInstanceOf(IllegalArgumentException.class, exception.getCause());
+        assertTrue(exception.getCause().getMessage().contains("The target topic (ID: " + anotherChildTopic.getID() + ") is on the diagram 'Another Mind Map Diagram' (ID: " + anotherMindMapDiagram.getId() + "), not on the target diagram 'Mindmap0' (ID: " + mindMapDiagram.getId() + ")."), exception.getCause().getMessage());
+        
+        // Check that the topic was not changed to a floating topic
+        assertEquals(floatingTopicCountBefore, anotherMindMapDiagram.getFloatingTopics().length);
+    }
+    
+    @Test
+    void changeParentOfTopic_ok() throws Exception {
+        // Get mind map diagram
+        IMindMapDiagram mindMapDiagram = (IMindMapDiagram) TestSupport.instance().getNamedElementByClassAndName(
+            IMindMapDiagram.class,
+            "Mindmap0");
+        
+        // Get target topic
+        INodePresentation targetTopic = (INodePresentation) TestSupport.instance().getPresentationByTypeAndLabel(
+            "Topic",
+            "Topic0");
+        
+        // Get new parent topic
+        INodePresentation newParentTopic = (INodePresentation) TestSupport.instance().getPresentationByTypeAndLabel(
+            "Topic",
+            "Topic4");
         
         // Create input DTO
         ChangeParentOfTopicDTO inputDTO = new ChangeParentOfTopicDTO(
@@ -408,21 +516,64 @@ public class MindmapEditorToolTest {
     }
     
     @Test
-    void moveTopicWithinSiblingOrder_ok() throws Exception {
-        // Get mind map diagram and a topic with siblings
+    void changeParentOfTopic_ng_topicsOnAnotherMindMap() throws Exception {
+        // Get mind map diagram
         IMindMapDiagram mindMapDiagram = (IMindMapDiagram) TestSupport.instance().getNamedElementByClassAndName(
             IMindMapDiagram.class,
             "Mindmap0");
-        INodePresentation rootTopic = mindMapDiagram.getRoot();
-        INodePresentation[] children = rootTopic.getChildren();
         
-        assumeTrue(children.length >= 2, "Root topic needs at least two children for moveTopicWithinSiblingOrder");
-        INodePresentation targetTopic = children[0];
+        // Create another mind map diagram
+        TestSupport.instance().invokeToolMethodReturningDto(
+            createMindmapDiagram,
+            tool,
+            new NewDiagramInPackageDTO(projectAccessor.getProject().getId(), "Another Mind Map Diagram"),
+            DiagramDTO.class);
+        IMindMapDiagram anotherMindMapDiagram = (IMindMapDiagram) TestSupport.instance().getNamedElementByClassAndName(
+            IMindMapDiagram.class,
+            "Another Mind Map Diagram");
         
-        // Create input DTO (move to index 1)
+        // Get root topic
+        INodePresentation anotherRootTopic = anotherMindMapDiagram.getRoot();
+        
+        // Create topics
+        INodePresentation anotherTargetTopic = createChildTopicOfRoot(anotherMindMapDiagram, "Test Target Topic");
+        INodePresentation anotherNewParentTopic = createChildTopicOfRoot(anotherMindMapDiagram, "Test New Parent Topic");
+        
+        // ----------------------------------------
+        // Call changeParentOfTopic()
+        // ----------------------------------------
+        Exception exception = assertThrows(Exception.class, () -> {
+            TestSupport.instance().invokeToolMethodReturningDtoAndContents(
+                changeParentOfTopic,
+                tool,
+                new ChangeParentOfTopicDTO(mindMapDiagram.getId(), anotherTargetTopic.getID(), anotherNewParentTopic.getID()),
+                NodePresentationDTO.class);
+        });
+        
+        // Check exception
+        assertInstanceOf(IllegalArgumentException.class, exception.getCause());
+        assertTrue(exception.getCause().getMessage().contains("The target topic (ID: " + anotherTargetTopic.getID() + ") is on the diagram 'Another Mind Map Diagram' (ID: " + anotherMindMapDiagram.getId() + "), not on the target diagram 'Mindmap0' (ID: " + mindMapDiagram.getId() + ")."), exception.getCause().getMessage());
+        
+        // Check that the parent of the topic was not changed
+        assertEquals(anotherRootTopic, anotherTargetTopic.getParent());
+    }
+    
+    @Test
+    void moveTopicWithinSiblingOrder_ok() throws Exception {
+        // Get mind map diagram
+        IMindMapDiagram mindMapDiagram = (IMindMapDiagram) TestSupport.instance().getNamedElementByClassAndName(
+            IMindMapDiagram.class,
+            "Mindmap0");
+        
+        // Get topic
+        INodePresentation topic = (INodePresentation) TestSupport.instance().getPresentationByTypeAndLabel(
+            "Topic",
+            "Topic0");
+        
+        // Create input DTO
         MoveTopicWithinSiblingOrderDTO inputDTO = new MoveTopicWithinSiblingOrderDTO(
             mindMapDiagram.getId(),
-            targetTopic.getID(),
+            topic.getID(),
             1);
         
         // ----------------------------------------
@@ -439,11 +590,181 @@ public class MindmapEditorToolTest {
     }
     
     @Test
-    void insertSvgImageIntoTopic_ok() throws Exception {
-        // Get mind map diagram and a topic
+    void moveTopicWithinSiblingOrder_ng_topicOnAnotherMindMap() throws Exception {
+        // Get mind map diagram
         IMindMapDiagram mindMapDiagram = (IMindMapDiagram) TestSupport.instance().getNamedElementByClassAndName(
             IMindMapDiagram.class,
             "Mindmap0");
+        
+        // Create another mind map diagram
+        TestSupport.instance().invokeToolMethodReturningDto(
+            createMindmapDiagram,
+            tool,
+            new NewDiagramInPackageDTO(projectAccessor.getProject().getId(), "Another Mind Map Diagram"),
+            DiagramDTO.class);
+        IMindMapDiagram anotherMindMapDiagram = (IMindMapDiagram) TestSupport.instance().getNamedElementByClassAndName(
+            IMindMapDiagram.class,
+            "Another Mind Map Diagram");
+        
+        // Get root topic
+        INodePresentation anotherRootTopic = anotherMindMapDiagram.getRoot();
+        
+        // Create topics
+        INodePresentation anotherTargetTopic = createChildTopicOfRoot(anotherMindMapDiagram, "Test Target Topic");
+        createChildTopicOfRoot(anotherMindMapDiagram, "Test Sibling Topic");
+        
+        // ----------------------------------------
+        // Call moveTopicWithinSiblingOrder()
+        // ----------------------------------------
+        Exception exception = assertThrows(Exception.class, () -> {
+            TestSupport.instance().invokeToolMethodReturningDtoAndContents(
+                moveTopicWithinSiblingOrder,
+                tool,
+                new MoveTopicWithinSiblingOrderDTO(mindMapDiagram.getId(), anotherTargetTopic.getID(), 1),
+                NodePresentationDTO.class);
+        });
+        
+        // Check exception
+        assertInstanceOf(IllegalArgumentException.class, exception.getCause());
+        assertTrue(exception.getCause().getMessage().contains("The target topic (ID: " + anotherTargetTopic.getID() + ") is on the diagram 'Another Mind Map Diagram' (ID: " + anotherMindMapDiagram.getId() + "), not on the target diagram 'Mindmap0' (ID: " + mindMapDiagram.getId() + ")."), exception.getCause().getMessage());
+        
+        // Check that the topic was not moved
+        assertEquals(anotherTargetTopic, anotherRootTopic.getChildren()[0]);
+    }
+    
+    @Test
+    void moveTopicWithinSiblingOrder_ok_indexPastTheLastSibling() throws Exception {
+        // Get mind map diagram
+        IMindMapDiagram mindMapDiagram = (IMindMapDiagram) TestSupport.instance().getNamedElementByClassAndName(
+            IMindMapDiagram.class,
+            "Mindmap0");
+        
+        // Get root topic
+        INodePresentation rootTopic = mindMapDiagram.getRoot();
+        
+        // Get topic
+        INodePresentation topic = (INodePresentation) TestSupport.instance().getPresentationByTypeAndLabel(
+            "Topic",
+            "Topic0");
+        
+        // Create input DTO
+        MoveTopicWithinSiblingOrderDTO inputDTO = new MoveTopicWithinSiblingOrderDTO(
+            mindMapDiagram.getId(),
+            topic.getID(),
+            999);
+        
+        // ----------------------------------------
+        // Call moveTopicWithinSiblingOrder()
+        // ----------------------------------------
+        NodePresentationDTO outputDTO = TestSupport.instance().invokeToolMethodReturningDtoAndContents(
+            moveTopicWithinSiblingOrder,
+            tool,
+            inputDTO,
+            NodePresentationDTO.class);
+        
+        // Check output DTO
+        assertNotNull(outputDTO);
+        
+        // Check that the topic was moved to the end
+        assertEquals(topic, rootTopic.getChildren()[rootTopic.getChildren().length - 1]);
+    }
+    
+    @Test
+    void moveTopicWithinSiblingOrder_ng_negativeIndex() throws Exception {
+        // Get mind map diagram
+        IMindMapDiagram mindMapDiagram = (IMindMapDiagram) TestSupport.instance().getNamedElementByClassAndName(
+            IMindMapDiagram.class,
+            "Mindmap0");
+        
+        // Get root topic
+        INodePresentation rootTopic = mindMapDiagram.getRoot();
+        
+        // Get topic
+        INodePresentation topic = (INodePresentation) TestSupport.instance().getPresentationByTypeAndLabel(
+            "Topic",
+            "Topic0");
+        
+        // ----------------------------------------
+        // Call moveTopicWithinSiblingOrder()
+        // ----------------------------------------
+        Exception exception = assertThrows(Exception.class, () -> {
+            TestSupport.instance().invokeToolMethodReturningDtoAndContents(
+                moveTopicWithinSiblingOrder,
+                tool,
+                new MoveTopicWithinSiblingOrderDTO(mindMapDiagram.getId(), topic.getID(), -1),
+                NodePresentationDTO.class);
+        });
+        
+        // Check exception
+        assertInstanceOf(IllegalArgumentException.class, exception.getCause());
+        assertTrue(exception.getCause().getMessage().contains("The new sibling index must be 0 or greater: -1. An index past the last sibling moves the topic to the end."), exception.getCause().getMessage());
+        
+        // Check that the topic was not moved
+        assertEquals(topic, rootTopic.getChildren()[0]);
+    }
+    
+    @Test
+    void moveTopicWithinSiblingOrder_ng_rootTopic() throws Exception {
+        // Get mind map diagram
+        IMindMapDiagram mindMapDiagram = (IMindMapDiagram) TestSupport.instance().getNamedElementByClassAndName(
+            IMindMapDiagram.class,
+            "Mindmap0");
+        
+        // Get root topic
+        INodePresentation rootTopic = mindMapDiagram.getRoot();
+        
+        // ----------------------------------------
+        // Call moveTopicWithinSiblingOrder()
+        // ----------------------------------------
+        Exception exception = assertThrows(Exception.class, () -> {
+            TestSupport.instance().invokeToolMethodReturningDtoAndContents(
+                moveTopicWithinSiblingOrder,
+                tool,
+                new MoveTopicWithinSiblingOrderDTO(mindMapDiagram.getId(), rootTopic.getID(), 0),
+                NodePresentationDTO.class);
+        });
+        
+        // Check exception
+        assertInstanceOf(IllegalArgumentException.class, exception.getCause());
+        assertTrue(exception.getCause().getMessage().contains("The target topic 'Mindmap0' (ID: " + rootTopic.getID() + ") has no parent topic, so it has no sibling topics to be ordered among. The root topic and floating topics have no parent topic."), exception.getCause().getMessage());
+    }
+    
+    @Test
+    void moveTopicWithinSiblingOrder_ng_floatingTopic() throws Exception {
+        // Get mind map diagram
+        IMindMapDiagram mindMapDiagram = (IMindMapDiagram) TestSupport.instance().getNamedElementByClassAndName(
+            IMindMapDiagram.class,
+            "Mindmap0");
+        
+        // Get floating topic
+        INodePresentation floatingTopic = (INodePresentation) TestSupport.instance().getPresentationByTypeAndLabel(
+            "Topic",
+            "FloatingTopic0");
+        
+        // ----------------------------------------
+        // Call moveTopicWithinSiblingOrder()
+        // ----------------------------------------
+        Exception exception = assertThrows(Exception.class, () -> {
+            TestSupport.instance().invokeToolMethodReturningDtoAndContents(
+                moveTopicWithinSiblingOrder,
+                tool,
+                new MoveTopicWithinSiblingOrderDTO(mindMapDiagram.getId(), floatingTopic.getID(), 0),
+                NodePresentationDTO.class);
+        });
+        
+        // Check exception
+        assertInstanceOf(IllegalArgumentException.class, exception.getCause());
+        assertTrue(exception.getCause().getMessage().contains("The target topic 'FloatingTopic0' (ID: " + floatingTopic.getID() + ") has no parent topic, so it has no sibling topics to be ordered among. The root topic and floating topics have no parent topic."), exception.getCause().getMessage());
+    }
+    
+    @Test
+    void insertSvgImageIntoTopic_ok() throws Exception {
+        // Get mind map diagram
+        IMindMapDiagram mindMapDiagram = (IMindMapDiagram) TestSupport.instance().getNamedElementByClassAndName(
+            IMindMapDiagram.class,
+            "Mindmap0");
+        
+        // Get root topic
         INodePresentation rootTopic = mindMapDiagram.getRoot();
         
         String svgCode = "<svg xmlns='http://www.w3.org/2000/svg' width='20' height='20'><rect width='20' height='20' fill='blue'/></svg>";
@@ -468,15 +789,61 @@ public class MindmapEditorToolTest {
     }
     
     @Test
-    void insertPngOrJpgImageIntoTopic_ok_insertsAPngImage() throws Exception {
-        // Get mind map diagram and a topic
+    void insertSvgImageIntoTopic_ng_topicOnAnotherMindMap() throws Exception {
+        // Get mind map diagram
         IMindMapDiagram mindMapDiagram = (IMindMapDiagram) TestSupport.instance().getNamedElementByClassAndName(
             IMindMapDiagram.class,
             "Mindmap0");
+        
+        // Create another mind map diagram
+        TestSupport.instance().invokeToolMethodReturningDto(
+            createMindmapDiagram,
+            tool,
+            new NewDiagramInPackageDTO(projectAccessor.getProject().getId(), "Another Mind Map Diagram"),
+            DiagramDTO.class);
+        IMindMapDiagram anotherMindMapDiagram = (IMindMapDiagram) TestSupport.instance().getNamedElementByClassAndName(
+            IMindMapDiagram.class,
+            "Another Mind Map Diagram");
+        
+        // Get root topic
+        INodePresentation anotherRootTopic = anotherMindMapDiagram.getRoot();
+        
+        String svgCode = "<svg xmlns='http://www.w3.org/2000/svg' width='20' height='20'><rect width='20' height='20' fill='blue'/></svg>";
+        
+        double widthBefore = anotherRootTopic.getWidth();
+        double heightBefore = anotherRootTopic.getHeight();
+        
+        // ----------------------------------------
+        // Call insertSvgImageIntoTopic()
+        // ----------------------------------------
+        Exception exception = assertThrows(Exception.class, () -> {
+            TestSupport.instance().invokeToolMethodReturningDtoAndContents(
+                insertSvgImageIntoTopic,
+                tool,
+                new NewSvgImageIntoTopicDTO(mindMapDiagram.getId(), anotherRootTopic.getID(), svgCode),
+                NodePresentationDTO.class);
+        });
+        
+        // Check exception
+        assertInstanceOf(IllegalArgumentException.class, exception.getCause());
+        assertTrue(exception.getCause().getMessage().contains("The target topic (ID: " + anotherRootTopic.getID() + ") is on the diagram 'Another Mind Map Diagram' (ID: " + anotherMindMapDiagram.getId() + "), not on the target diagram 'Mindmap0' (ID: " + mindMapDiagram.getId() + ")."), exception.getCause().getMessage());
+        
+        // Check that no image was inserted into the topic
+        assertEquals(widthBefore, anotherRootTopic.getWidth());
+        assertEquals(heightBefore, anotherRootTopic.getHeight());
+    }
+    
+    @Test
+    void insertPngOrJpgImageIntoTopic_ok_insertsAPngImage() throws Exception {
+        // Get mind map diagram
+        IMindMapDiagram mindMapDiagram = (IMindMapDiagram) TestSupport.instance().getNamedElementByClassAndName(
+            IMindMapDiagram.class,
+            "Mindmap0");
+        
+        // Get root topic
         INodePresentation rootTopic = mindMapDiagram.getRoot();
         
         URL pngResource = getClass().getClassLoader().getResource("img/topic-image.png");
-        assumeTrue(pngResource != null, "Test image img/topic-image.png must exist in src/test/resources/img/");
         String imageUrl = pngResource.toExternalForm();
         
         // Create input DTO
@@ -500,14 +867,15 @@ public class MindmapEditorToolTest {
     
     @Test
     void insertPngOrJpgImageIntoTopic_ok_insertsAJpgImage() throws Exception {
-        // Get mind map diagram and a topic
+        // Get mind map diagram
         IMindMapDiagram mindMapDiagram = (IMindMapDiagram) TestSupport.instance().getNamedElementByClassAndName(
             IMindMapDiagram.class,
             "Mindmap0");
+        
+        // Get root topic
         INodePresentation rootTopic = mindMapDiagram.getRoot();
         
         URL jpgResource = getClass().getClassLoader().getResource("img/topic-image.jpg");
-        assumeTrue(jpgResource != null, "Test image img/topic-image.jpg must exist in src/test/resources/img/");
         String imageUrl = jpgResource.toExternalForm();
         
         // Create input DTO
@@ -530,11 +898,59 @@ public class MindmapEditorToolTest {
     }
     
     @Test
-    void deleteChildTopics_ok() throws Exception {
-        // Get mind map diagram and a topic (use root - deleteChildren on empty is no-op)
+    void insertPngOrJpgImageIntoTopic_ng_topicOnAnotherMindMap() throws Exception {
+        // Get mind map diagram
         IMindMapDiagram mindMapDiagram = (IMindMapDiagram) TestSupport.instance().getNamedElementByClassAndName(
             IMindMapDiagram.class,
             "Mindmap0");
+        
+        // Create another mind map diagram
+        TestSupport.instance().invokeToolMethodReturningDto(
+            createMindmapDiagram,
+            tool,
+            new NewDiagramInPackageDTO(projectAccessor.getProject().getId(), "Another Mind Map Diagram"),
+            DiagramDTO.class);
+        IMindMapDiagram anotherMindMapDiagram = (IMindMapDiagram) TestSupport.instance().getNamedElementByClassAndName(
+            IMindMapDiagram.class,
+            "Another Mind Map Diagram");
+        
+        // Get root topic
+        INodePresentation anotherRootTopic = anotherMindMapDiagram.getRoot();
+        
+        URL pngResource = getClass().getClassLoader().getResource("img/topic-image.png");
+        String imageUrl = pngResource.toExternalForm();
+        
+        double widthBefore = anotherRootTopic.getWidth();
+        double heightBefore = anotherRootTopic.getHeight();
+        
+        // ----------------------------------------
+        // Call insertPngOrJpgImageIntoTopic()
+        // ----------------------------------------
+        Exception exception = assertThrows(Exception.class, () -> {
+            TestSupport.instance().invokeToolMethodReturningDtoAndContents(
+                insertPngOrJpgImageIntoTopic,
+                tool,
+                new NewPngOrJpgImageIntoTopicDTO(mindMapDiagram.getId(), anotherRootTopic.getID(), imageUrl),
+                NodePresentationDTO.class);
+        });
+        
+        // Check exception
+        assertInstanceOf(IllegalArgumentException.class, exception.getCause());
+        assertTrue(exception.getCause().getMessage().contains("The target topic (ID: " + anotherRootTopic.getID() + ") is on the diagram 'Another Mind Map Diagram' (ID: " + anotherMindMapDiagram.getId() + "), not on the target diagram 'Mindmap0' (ID: " + mindMapDiagram.getId() + ")."), exception.getCause().getMessage());
+        
+        // Check that no image was inserted into the topic
+        assertEquals(widthBefore, anotherRootTopic.getWidth());
+        assertEquals(heightBefore, anotherRootTopic.getHeight());
+    }
+    
+    @Test
+    void deleteChildTopics_ok() throws Exception {
+        // Get mind map diagram
+        IMindMapDiagram mindMapDiagram = (IMindMapDiagram) TestSupport.instance().getNamedElementByClassAndName(
+            IMindMapDiagram.class,
+            "Mindmap0");
+        
+        // Get root topic
         INodePresentation rootTopic = mindMapDiagram.getRoot();
         
         // Create input DTO
@@ -556,15 +972,60 @@ public class MindmapEditorToolTest {
     }
     
     @Test
-    void deleteImageFromTopic_ok() throws Exception {
-        // Get mind map diagram and root topic
-        // First insert an image, then delete it
+    void deleteChildTopics_ng_parentOnAnotherMindMap() throws Exception {
+        // Get mind map diagram
         IMindMapDiagram mindMapDiagram = (IMindMapDiagram) TestSupport.instance().getNamedElementByClassAndName(
             IMindMapDiagram.class,
             "Mindmap0");
+        
+        // Create another mind map diagram
+        TestSupport.instance().invokeToolMethodReturningDto(
+            createMindmapDiagram,
+            tool,
+            new NewDiagramInPackageDTO(projectAccessor.getProject().getId(), "Another Mind Map Diagram"),
+            DiagramDTO.class);
+        IMindMapDiagram anotherMindMapDiagram = (IMindMapDiagram) TestSupport.instance().getNamedElementByClassAndName(
+            IMindMapDiagram.class,
+            "Another Mind Map Diagram");
+        
+        // Get root topic
+        INodePresentation anotherRootTopic = anotherMindMapDiagram.getRoot();
+        
+        // Create topic
+        createChildTopicOfRoot(anotherMindMapDiagram, "Test Child Topic");
+        
+        int childTopicCountBefore = anotherRootTopic.getChildren().length;
+        
+        // ----------------------------------------
+        // Call deleteChildTopics()
+        // ----------------------------------------
+        Exception exception = assertThrows(Exception.class, () -> {
+            TestSupport.instance().invokeToolMethodReturningDtoAndContents(
+                deleteChildTopics,
+                tool,
+                new DeleteChildTopicsDTO(mindMapDiagram.getId(), anotherRootTopic.getID()),
+                NodePresentationDTO.class);
+        });
+        
+        // Check exception
+        assertInstanceOf(IllegalArgumentException.class, exception.getCause());
+        assertTrue(exception.getCause().getMessage().contains("The target parent topic (ID: " + anotherRootTopic.getID() + ") is on the diagram 'Another Mind Map Diagram' (ID: " + anotherMindMapDiagram.getId() + "), not on the target diagram 'Mindmap0' (ID: " + mindMapDiagram.getId() + ")."), exception.getCause().getMessage());
+        
+        // Check that the child topic was not deleted
+        assertEquals(childTopicCountBefore, anotherRootTopic.getChildren().length);
+    }
+    
+    @Test
+    void deleteImageFromTopic_ok() throws Exception {
+        // Get mind map diagram
+        IMindMapDiagram mindMapDiagram = (IMindMapDiagram) TestSupport.instance().getNamedElementByClassAndName(
+            IMindMapDiagram.class,
+            "Mindmap0");
+        
+        // Get root topic
         INodePresentation rootTopic = mindMapDiagram.getRoot();
         
-        // Create input DTO for delete
+        // Create input DTO
         DeleteImageFromTopicDTO inputDTO = new DeleteImageFromTopicDTO(
             mindMapDiagram.getId(),
             rootTopic.getID());
@@ -583,17 +1044,73 @@ public class MindmapEditorToolTest {
     }
     
     @Test
-    void setBoundaryOfTopic_ok() throws Exception {
-        // Get mind map diagram and a child topic of the root topic
+    void deleteImageFromTopic_ng_topicOnAnotherMindMap() throws Exception {
+        // Get mind map diagram
         IMindMapDiagram mindMapDiagram = (IMindMapDiagram) TestSupport.instance().getNamedElementByClassAndName(
             IMindMapDiagram.class,
             "Mindmap0");
-        INodePresentation childTopic = createChildTopicOfRoot(mindMapDiagram, "Test Bounded Topic");
+        
+        // Create another mind map diagram
+        TestSupport.instance().invokeToolMethodReturningDto(
+            createMindmapDiagram,
+            tool,
+            new NewDiagramInPackageDTO(projectAccessor.getProject().getId(), "Another Mind Map Diagram"),
+            DiagramDTO.class);
+        IMindMapDiagram anotherMindMapDiagram = (IMindMapDiagram) TestSupport.instance().getNamedElementByClassAndName(
+            IMindMapDiagram.class,
+            "Another Mind Map Diagram");
+        
+        // Get root topic
+        INodePresentation anotherRootTopic = anotherMindMapDiagram.getRoot();
+        
+        String svgCode = "<svg xmlns='http://www.w3.org/2000/svg' width='20' height='20'><rect width='20' height='20' fill='blue'/></svg>";
+        
+        // Insert image
+        TestSupport.instance().invokeToolMethodReturningDtoAndContents(
+            insertSvgImageIntoTopic,
+            tool,
+            new NewSvgImageIntoTopicDTO(anotherMindMapDiagram.getId(), anotherRootTopic.getID(), svgCode),
+            NodePresentationDTO.class);
+        
+        double widthBefore = anotherRootTopic.getWidth();
+        double heightBefore = anotherRootTopic.getHeight();
+        
+        // ----------------------------------------
+        // Call deleteImageFromTopic()
+        // ----------------------------------------
+        Exception exception = assertThrows(Exception.class, () -> {
+            TestSupport.instance().invokeToolMethodReturningDtoAndContents(
+                deleteImageFromTopic,
+                tool,
+                new DeleteImageFromTopicDTO(mindMapDiagram.getId(), anotherRootTopic.getID()),
+                NodePresentationDTO.class);
+        });
+        
+        // Check exception
+        assertInstanceOf(IllegalArgumentException.class, exception.getCause());
+        assertTrue(exception.getCause().getMessage().contains("The target topic (ID: " + anotherRootTopic.getID() + ") is on the diagram 'Another Mind Map Diagram' (ID: " + anotherMindMapDiagram.getId() + "), not on the target diagram 'Mindmap0' (ID: " + mindMapDiagram.getId() + ")."), exception.getCause().getMessage());
+        
+        // Check that the image was not deleted from the topic
+        assertEquals(widthBefore, anotherRootTopic.getWidth());
+        assertEquals(heightBefore, anotherRootTopic.getHeight());
+    }
+    
+    @Test
+    void setBoundaryOfTopic_ok() throws Exception {
+        // Get mind map diagram
+        IMindMapDiagram mindMapDiagram = (IMindMapDiagram) TestSupport.instance().getNamedElementByClassAndName(
+            IMindMapDiagram.class,
+            "Mindmap0");
+        
+        // Get topic
+        INodePresentation topic = (INodePresentation) TestSupport.instance().getPresentationByTypeAndLabel(
+            "Topic",
+            "Topic0");
         
         // Create input DTO
         TopicWithBoundaryVisibilityDTO inputDTO = new TopicWithBoundaryVisibilityDTO(
             mindMapDiagram.getId(),
-            childTopic.getID(),
+            topic.getID(),
             true);
         
         // ----------------------------------------
@@ -609,15 +1126,17 @@ public class MindmapEditorToolTest {
         assertNotNull(outputDTO);
         
         // Check that the boundary was set on the topic
-        assertEquals(1, countBoundariesOf(mindMapDiagram, childTopic));
+        assertEquals(1, countBoundariesOf(mindMapDiagram, topic));
     }
     
     @Test
     void setBoundaryOfTopic_ng_rootTopic() throws Exception {
-        // Get mind map diagram and root topic
+        // Get mind map diagram
         IMindMapDiagram mindMapDiagram = (IMindMapDiagram) TestSupport.instance().getNamedElementByClassAndName(
             IMindMapDiagram.class,
             "Mindmap0");
+        
+        // Get root topic
         INodePresentation rootTopic = mindMapDiagram.getRoot();
         
         int presentationCountBefore = mindMapDiagram.getPresentations().length;
@@ -643,16 +1162,15 @@ public class MindmapEditorToolTest {
     
     @Test
     void setBoundaryOfTopic_ng_floatingTopic() throws Exception {
-        // Get mind map diagram and create a floating topic
+        // Get mind map diagram
         IMindMapDiagram mindMapDiagram = (IMindMapDiagram) TestSupport.instance().getNamedElementByClassAndName(
             IMindMapDiagram.class,
             "Mindmap0");
-        NodePresentationDTO floatingTopicDTO = TestSupport.instance().invokeToolMethodReturningDtoAndContents(
-            createFloatingTopic,
-            tool,
-            new NewFloatingTopicDTO(mindMapDiagram.getId(), "Test Floating Topic", 200, 150),
-            NodePresentationDTO.class);
-        INodePresentation floatingTopic = findNodePresentation(mindMapDiagram, floatingTopicDTO.presentation().id());
+        
+        // Get floating topic
+        INodePresentation floatingTopic = (INodePresentation) TestSupport.instance().getPresentationByTypeAndLabel(
+            "Topic",
+            "FloatingTopic0");
         
         int presentationCountBefore = mindMapDiagram.getPresentations().length;
         
@@ -669,18 +1187,106 @@ public class MindmapEditorToolTest {
         
         // Check exception
         assertInstanceOf(IllegalArgumentException.class, exception.getCause());
-        assertTrue(exception.getCause().getMessage().contains("A boundary cannot be shown on a floating topic: Test Floating Topic(" + floatingTopic.getID() + ")."), exception.getCause().getMessage());
+        assertTrue(exception.getCause().getMessage().contains("A boundary cannot be shown on a floating topic: FloatingTopic0(" + floatingTopic.getID() + ")."), exception.getCause().getMessage());
         
         // Check that no boundary was created
         assertEquals(presentationCountBefore, mindMapDiagram.getPresentations().length);
     }
     
     @Test
-    void setBoundaryOfTopic_ok_hideOnRootTopic() throws Exception {
-        // Get mind map diagram and root topic
+    void setBoundaryOfTopic_ng_topicOnAnotherMindMap() throws Exception {
+        // Get mind map diagram
         IMindMapDiagram mindMapDiagram = (IMindMapDiagram) TestSupport.instance().getNamedElementByClassAndName(
             IMindMapDiagram.class,
             "Mindmap0");
+        
+        // Create another mind map diagram
+        TestSupport.instance().invokeToolMethodReturningDto(
+            createMindmapDiagram,
+            tool,
+            new NewDiagramInPackageDTO(projectAccessor.getProject().getId(), "Another Mind Map Diagram"),
+            DiagramDTO.class);
+        IMindMapDiagram anotherMindMapDiagram = (IMindMapDiagram) TestSupport.instance().getNamedElementByClassAndName(
+            IMindMapDiagram.class,
+            "Another Mind Map Diagram");
+        
+        // Create topic
+        INodePresentation anotherChildTopic = createChildTopicOfRoot(anotherMindMapDiagram, "Test Bounded Topic");
+        
+        int presentationCountBefore = mindMapDiagram.getPresentations().length;
+        int anotherPresentationCountBefore = anotherMindMapDiagram.getPresentations().length;
+        
+        // ----------------------------------------
+        // Call setBoundaryOfTopic()
+        // ----------------------------------------
+        Exception exception = assertThrows(Exception.class, () -> {
+            TestSupport.instance().invokeToolMethodReturningDtoAndContents(
+                setBoundaryOfTopic,
+                tool,
+                new TopicWithBoundaryVisibilityDTO(mindMapDiagram.getId(), anotherChildTopic.getID(), true),
+                NodePresentationDTO.class);
+        });
+        
+        // Check exception
+        assertInstanceOf(IllegalArgumentException.class, exception.getCause());
+        assertTrue(exception.getCause().getMessage().contains("The target topic (ID: " + anotherChildTopic.getID() + ") is on the diagram 'Another Mind Map Diagram' (ID: " + anotherMindMapDiagram.getId() + "), not on the target diagram 'Mindmap0' (ID: " + mindMapDiagram.getId() + ")."), exception.getCause().getMessage());
+        
+        // Check that no boundary was created on either diagram
+        assertEquals(presentationCountBefore, mindMapDiagram.getPresentations().length);
+        assertEquals(anotherPresentationCountBefore, anotherMindMapDiagram.getPresentations().length);
+    }
+    
+    @Test
+    void setBoundaryOfTopic_ng_rootTopicOnAnotherMindMap() throws Exception {
+        // Get mind map diagram
+        IMindMapDiagram mindMapDiagram = (IMindMapDiagram) TestSupport.instance().getNamedElementByClassAndName(
+            IMindMapDiagram.class,
+            "Mindmap0");
+        
+        // Create another mind map diagram
+        TestSupport.instance().invokeToolMethodReturningDto(
+            createMindmapDiagram,
+            tool,
+            new NewDiagramInPackageDTO(projectAccessor.getProject().getId(), "Another Mind Map Diagram"),
+            DiagramDTO.class);
+        IMindMapDiagram anotherMindMapDiagram = (IMindMapDiagram) TestSupport.instance().getNamedElementByClassAndName(
+            IMindMapDiagram.class,
+            "Another Mind Map Diagram");
+        
+        // Get root topic
+        INodePresentation anotherRootTopic = anotherMindMapDiagram.getRoot();
+        
+        int presentationCountBefore = mindMapDiagram.getPresentations().length;
+        int anotherPresentationCountBefore = anotherMindMapDiagram.getPresentations().length;
+        
+        // ----------------------------------------
+        // Call setBoundaryOfTopic()
+        // ----------------------------------------
+        Exception exception = assertThrows(Exception.class, () -> {
+            TestSupport.instance().invokeToolMethodReturningDtoAndContents(
+                setBoundaryOfTopic,
+                tool,
+                new TopicWithBoundaryVisibilityDTO(mindMapDiagram.getId(), anotherRootTopic.getID(), true),
+                NodePresentationDTO.class);
+        });
+        
+        // Check exception
+        assertInstanceOf(IllegalArgumentException.class, exception.getCause());
+        assertTrue(exception.getCause().getMessage().contains("The target topic (ID: " + anotherRootTopic.getID() + ") is on the diagram 'Another Mind Map Diagram' (ID: " + anotherMindMapDiagram.getId() + "), not on the target diagram 'Mindmap0' (ID: " + mindMapDiagram.getId() + ")."), exception.getCause().getMessage());
+        
+        // Check that no boundary was created on either diagram
+        assertEquals(presentationCountBefore, mindMapDiagram.getPresentations().length);
+        assertEquals(anotherPresentationCountBefore, anotherMindMapDiagram.getPresentations().length);
+    }
+    
+    @Test
+    void setBoundaryOfTopic_ok_hideOnRootTopic() throws Exception {
+        // Get mind map diagram
+        IMindMapDiagram mindMapDiagram = (IMindMapDiagram) TestSupport.instance().getNamedElementByClassAndName(
+            IMindMapDiagram.class,
+            "Mindmap0");
+        
+        // Get root topic
         INodePresentation rootTopic = mindMapDiagram.getRoot();
         
         // Create a boundary on the root topic through the Astah API directly, as the tool did before it rejected this.

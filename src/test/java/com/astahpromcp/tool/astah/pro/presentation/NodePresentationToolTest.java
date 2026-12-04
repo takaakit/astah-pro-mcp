@@ -292,7 +292,7 @@ public class NodePresentationToolTest {
             
             // Check that the exception tells how to change the combined fragment instead
             assertInstanceOf(InvalidEditingException.class, exception.getCause());
-            assertTrue(exception.getCause().getMessage().contains("set_height_of_interaction_operand"));
+            assertTrue(exception.getCause().getMessage().contains("create it again"));
             assertTrue(exception.getCause().getMessage().contains("dgm_guide"));
         }
         
@@ -359,7 +359,7 @@ public class NodePresentationToolTest {
     
     @Test
     void setNodePresentationWidth_ok_icon() throws Exception {
-        // Get node presentation drawn as an icon
+        // Get node presentation
         INodePresentation nodePresentation = createActorOnUseCaseDiagram();
         assertEquals(Value.NOTATION_TYPE_ICON, nodePresentation.getProperty(Key.NOTATION_TYPE));
         double ratio = nodePresentation.getHeight() / nodePresentation.getWidth();
@@ -394,7 +394,7 @@ public class NodePresentationToolTest {
     
     @Test
     void setNodePresentationHeight_ok_icon() throws Exception {
-        // Get node presentation drawn as an icon
+        // Get node presentation
         INodePresentation nodePresentation = createActorOnUseCaseDiagram();
         assertEquals(Value.NOTATION_TYPE_ICON, nodePresentation.getProperty(Key.NOTATION_TYPE));
         double ratio = nodePresentation.getWidth() / nodePresentation.getHeight();
@@ -429,7 +429,7 @@ public class NodePresentationToolTest {
     
     @Test
     void setNodePresentationWidth_ng_iconBelowMinimum() throws Exception {
-        // Get node presentation drawn as an icon
+        // Get node presentation
         INodePresentation nodePresentation = createActorOnUseCaseDiagram();
         Rectangle2D rectangleBefore = nodePresentation.getRectangle();
         
@@ -459,7 +459,7 @@ public class NodePresentationToolTest {
     
     @Test
     void setNodePresentationWidth_ng_iconLifeline() throws Exception {
-        // Get lifeline drawn as an icon
+        // Get lifeline
         INodePresentation lifeline = createActorLifelineOnSequenceDiagram();
         assertEquals(Value.NOTATION_TYPE_ICON, lifeline.getProperty(Key.NOTATION_TYPE));
         Rectangle2D rectangleBefore = lifeline.getRectangle();
@@ -491,7 +491,7 @@ public class NodePresentationToolTest {
     
     @Test
     void setNodePresentationHeight_ng_iconLifeline() throws Exception {
-        // Get lifeline drawn as an icon
+        // Get lifeline
         INodePresentation lifeline = createActorLifelineOnSequenceDiagram();
         assertEquals(Value.NOTATION_TYPE_ICON, lifeline.getProperty(Key.NOTATION_TYPE));
         Rectangle2D rectangleBefore = lifeline.getRectangle();

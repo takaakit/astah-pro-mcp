@@ -322,8 +322,12 @@ public class NamedElementToolTest {
         
         // Check output DTO
         assertNotNull(outputDTO);
-        assertEquals(AstahElementType.values().length - 1, outputDTO.value().size());
+        assertEquals(AstahElementType.values().length - 5, outputDTO.value().size());
         assertFalse(outputDTO.value().contains("Unknown"));
+        assertFalse(outputDTO.value().contains("Element"));
+        assertFalse(outputDTO.value().contains("Entity"));
+        assertFalse(outputDTO.value().contains("MultiplicityRange"));
+        assertFalse(outputDTO.value().contains("TaggedValue"));
     }
     
     @Test

@@ -4,12 +4,14 @@ import com.astahpromcp.tool.astah.pro.AstahProToolSupport;
 import com.astahpromcp.tool.astah.pro.TestSupport;
 import com.astahpromcp.tool.astah.pro.TransactionSupport;
 import com.astahpromcp.tool.astah.pro.editor.inputdto.NewLinkPresentationDTO;
+import com.astahpromcp.tool.astah.pro.editor.inputdto.NewNestingLinkPresentationDTO;
 import com.astahpromcp.tool.astah.pro.editor.inputdto.NewNodePresentationDTO;
 import com.astahpromcp.tool.astah.pro.image.ImageCaptureSupport;
 import com.astahpromcp.tool.astah.pro.presentation.outputdto.LinkPresentationDTO;
 import com.astahpromcp.tool.astah.pro.presentation.outputdto.NodePresentationDTO;
 import com.change_vision.jude.api.inf.AstahAPI;
 import com.change_vision.jude.api.inf.editor.BasicModelEditor;
+import com.change_vision.jude.api.inf.editor.ClassDiagramEditor;
 import com.change_vision.jude.api.inf.editor.UseCaseModelEditor;
 import com.change_vision.jude.api.inf.model.*;
 import com.change_vision.jude.api.inf.presentation.INodePresentation;
@@ -32,6 +34,7 @@ public class StructureDiagramEditorToolTest {
     private StructureDiagramEditorTool tool;
     private Method createNodePresentation;
     private Method createLinkPresentation;
+    private Method createNestingLinkPresentation;
     
     @BeforeEach
     void setUp() throws Exception {
@@ -64,6 +67,12 @@ public class StructureDiagramEditorToolTest {
             StructureDiagramEditorTool.class,
             "createLinkPresentation",
             NewLinkPresentationDTO.class);
+        
+        // createNestingLinkPresentation() method
+        createNestingLinkPresentation = TestSupport.getAccessibleMethod(
+            StructureDiagramEditorTool.class,
+            "createNestingLinkPresentation",
+            NewNestingLinkPresentationDTO.class);
     }
     
     @AfterEach
@@ -190,12 +199,12 @@ public class StructureDiagramEditorToolTest {
             "Bar");
         IAssociation association = classBarModel.getAttributes()[0].getAssociation();
         
-        // Get class (source node presentation)
+        // Get source node presentation
         INodePresentation classBar = (INodePresentation) TestSupport.instance().getPresentationByTypeAndLabel(
             "Class",
             "Bar");
         
-        // Get class (target node presentation)
+        // Get target node presentation
         INodePresentation classBaz = (INodePresentation) TestSupport.instance().getPresentationByTypeAndLabel(
             "Class",
             "Baz");
@@ -259,5 +268,154 @@ public class StructureDiagramEditorToolTest {
         // Check output DTO
         assertNotNull(outputDTO);
         assertEquals(connector.getId(), outputDTO.presentation().correspondingModelElement().id());
+    }
+    
+    @Test
+    void createLinkPresentation_ng_notOnTargetDiagram() throws Exception {
+        // Get class diagram
+        IClassDiagram classDiagram = (IClassDiagram) TestSupport.instance().getNamedElementByClassAndName(
+            IClassDiagram.class,
+            "Class Diagram0");
+        
+        // Get association
+        IClass classBarModel = (IClass) TestSupport.instance().getNamedElementByClassAndName(
+            IClass.class,
+            "Bar");
+        IAssociation association = classBarModel.getAttributes()[0].getAssociation();
+        
+        // Get source node presentation
+        INodePresentation classBar = (INodePresentation) TestSupport.instance().getPresentationByTypeAndLabel(
+            "Class",
+            "Bar");
+        
+        // Get target node presentation
+        INodePresentation classBaz = (INodePresentation) TestSupport.instance().getPresentationByTypeAndLabel(
+            "Class",
+            "Baz");
+        
+        // Create another class diagram
+        ClassDiagramEditor classDiagramEditor = projectAccessor.getDiagramEditorFactory().getClassDiagramEditor();
+        IClassDiagram anotherClassDiagram = new TransactionSupport(projectAccessor.getTransactionManager()).call(() -> classDiagramEditor.createClassDiagram(projectAccessor.getProject(), "Another Class Diagram"));
+        
+        int presentationCountBefore = classDiagram.getPresentations().length;
+        int anotherPresentationCountBefore = anotherClassDiagram.getPresentations().length;
+        
+        // ----------------------------------------
+        // Call createLinkPresentation()
+        // ----------------------------------------
+        Exception exception = assertThrows(Exception.class, () -> {
+            TestSupport.instance().invokeToolMethodReturningDtoAndContents(
+                createLinkPresentation,
+                tool,
+                new NewLinkPresentationDTO(anotherClassDiagram.getId(), association.getId(), classBar.getID(), classBaz.getID()),
+                LinkPresentationDTO.class);
+        });
+        
+        // Check exception
+        assertInstanceOf(IllegalArgumentException.class, exception.getCause());
+        assertTrue(exception.getCause().getMessage().contains("The source node presentation (ID: " + classBar.getID() + ") is on the diagram 'Class Diagram0' (ID: " + classDiagram.getId() + "), not on the target diagram 'Another Class Diagram' (ID: " + anotherClassDiagram.getId() + ")."), exception.getCause().getMessage());
+        
+        // Check that nothing was drawn on either diagram
+        assertEquals(presentationCountBefore, classDiagram.getPresentations().length);
+        assertEquals(anotherPresentationCountBefore, anotherClassDiagram.getPresentations().length);
+    }
+    
+    @Test
+    void createNestingLinkPresentation_ok() throws Exception {
+        // Get class diagram
+        IClassDiagram classDiagram = (IClassDiagram) TestSupport.instance().getNamedElementByClassAndName(
+            IClassDiagram.class,
+            "Class Diagram0");
+        
+        // Get class
+        IClass classBarModel = (IClass) TestSupport.instance().getNamedElementByClassAndName(
+            IClass.class,
+            "Bar");
+        INodePresentation classBar = (INodePresentation) TestSupport.instance().getPresentationByTypeAndLabel(
+            "Class",
+            "Bar");
+        
+        // Create nested class
+        BasicModelEditor basicModelEditor = projectAccessor.getModelEditorFactory().getBasicModelEditor();
+        IClass nestedClass = new TransactionSupport(projectAccessor.getTransactionManager()).call(() -> basicModelEditor.createClass(classBarModel, "Nested"));
+        
+        // Draw nested class
+        NodePresentationDTO nestedClassDTO = TestSupport.instance().invokeToolMethodReturningDtoAndContents(
+            createNodePresentation,
+            tool,
+            new NewNodePresentationDTO(classDiagram.getId(), nestedClass.getId(), 400, 400),
+            NodePresentationDTO.class);
+        
+        // Create input DTO
+        NewNestingLinkPresentationDTO inputDTO = new NewNestingLinkPresentationDTO(
+            classDiagram.getId(),
+            classBar.getID(),
+            nestedClassDTO.presentation().id());
+        
+        // ----------------------------------------
+        // Call createNestingLinkPresentation()
+        // ----------------------------------------
+        LinkPresentationDTO outputDTO = TestSupport.instance().invokeToolMethodReturningDtoAndContents(
+            createNestingLinkPresentation,
+            tool,
+            inputDTO,
+            LinkPresentationDTO.class);
+        
+        // Check output DTO
+        assertNotNull(outputDTO);
+        assertEquals(classDiagram.getId(), outputDTO.presentation().renderedInDiagram().id());
+    }
+    
+    @Test
+    void createNestingLinkPresentation_ng_notOnTargetDiagram() throws Exception {
+        // Get class diagram
+        IClassDiagram classDiagram = (IClassDiagram) TestSupport.instance().getNamedElementByClassAndName(
+            IClassDiagram.class,
+            "Class Diagram0");
+        
+        // Get class
+        IClass classBarModel = (IClass) TestSupport.instance().getNamedElementByClassAndName(
+            IClass.class,
+            "Bar");
+        INodePresentation classBar = (INodePresentation) TestSupport.instance().getPresentationByTypeAndLabel(
+            "Class",
+            "Bar");
+        
+        // Create nested class
+        BasicModelEditor basicModelEditor = projectAccessor.getModelEditorFactory().getBasicModelEditor();
+        IClass nestedClass = new TransactionSupport(projectAccessor.getTransactionManager()).call(() -> basicModelEditor.createClass(classBarModel, "Nested"));
+        
+        // Draw nested class
+        NodePresentationDTO nestedClassDTO = TestSupport.instance().invokeToolMethodReturningDtoAndContents(
+            createNodePresentation,
+            tool,
+            new NewNodePresentationDTO(classDiagram.getId(), nestedClass.getId(), 400, 400),
+            NodePresentationDTO.class);
+        
+        // Create another class diagram
+        ClassDiagramEditor classDiagramEditor = projectAccessor.getDiagramEditorFactory().getClassDiagramEditor();
+        IClassDiagram anotherClassDiagram = new TransactionSupport(projectAccessor.getTransactionManager()).call(() -> classDiagramEditor.createClassDiagram(projectAccessor.getProject(), "Another Class Diagram"));
+        
+        int presentationCountBefore = classDiagram.getPresentations().length;
+        int anotherPresentationCountBefore = anotherClassDiagram.getPresentations().length;
+        
+        // ----------------------------------------
+        // Call createNestingLinkPresentation()
+        // ----------------------------------------
+        Exception exception = assertThrows(Exception.class, () -> {
+            TestSupport.instance().invokeToolMethodReturningDtoAndContents(
+                createNestingLinkPresentation,
+                tool,
+                new NewNestingLinkPresentationDTO(anotherClassDiagram.getId(), classBar.getID(), nestedClassDTO.presentation().id()),
+                LinkPresentationDTO.class);
+        });
+        
+        // Check exception
+        assertInstanceOf(IllegalArgumentException.class, exception.getCause());
+        assertTrue(exception.getCause().getMessage().contains("The parent node presentation (ID: " + classBar.getID() + ") is on the diagram 'Class Diagram0' (ID: " + classDiagram.getId() + "), not on the target diagram 'Another Class Diagram' (ID: " + anotherClassDiagram.getId() + ")."), exception.getCause().getMessage());
+        
+        // Check that nothing was drawn on either diagram
+        assertEquals(presentationCountBefore, classDiagram.getPresentations().length);
+        assertEquals(anotherPresentationCountBefore, anotherClassDiagram.getPresentations().length);
     }
 }

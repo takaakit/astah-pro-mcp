@@ -2,6 +2,7 @@ package com.astahpromcp.tool.mcptoolscript;
 
 import com.astahpromcp.config.McpServerConfig;
 import com.astahpromcp.tool.common.BoundedWriter;
+import com.astahpromcp.tool.common.LfLineEndingPrintWriter;
 import com.astahpromcp.tool.common.ScriptErrorOutput;
 import com.astahpromcp.tool.common.ScriptLine;
 import com.astahpromcp.tool.common.StopWhenInterruptedWriter;
@@ -13,7 +14,6 @@ import org.openjdk.nashorn.api.scripting.NashornScriptEngineFactory;
 import javax.script.ScriptContext;
 import javax.script.ScriptEngine;
 import javax.script.ScriptException;
-import java.io.PrintWriter;
 import java.nio.charset.StandardCharsets;
 import java.util.Locale;
 import java.util.function.Supplier;
@@ -54,6 +54,9 @@ public class McpToolScriptExecutor {
     // against the ScriptContext, which is why neutralizing __noSuchProperty__ closes the channel itself rather than
     // just the two names known today. Values injected later with engine.put() become real own properties and are
     // unaffected by that.
+    //
+    // Object.bindProperties links the members of a Java object straight through Dynalink's BeansLinker, past every linker
+    // that is not Nashorn's own.
     private static final String HARDENING_BOOTSTRAP = """
             (function (global) {
                 "use strict";
@@ -64,7 +67,7 @@ public class McpToolScriptExecutor {
                     "engine", "context",
                     "__noSuchProperty__"
                 ];
-
+                
                 for (var i = 0; i < denied.length; i++) {
                     var name = denied[i];
                     try { delete global[name]; } catch (ignored) {}
@@ -77,12 +80,25 @@ public class McpToolScriptExecutor {
                         });
                     } catch (ignored) {}
                 }
-
+                
+                try { delete Object.bindProperties; } catch (ignored) {}
+                try {
+                    Object.defineProperty(Object, "bindProperties", {
+                        value: undefined,
+                        writable: false,
+                        configurable: false,
+                        enumerable: false
+                    });
+                } catch (ignored) {}
+                
                 var survivors = [];
                 for (var j = 0; j < denied.length; j++) {
                     if (typeof global[denied[j]] !== "undefined") {
                         survivors.push(denied[j]);
                     }
+                }
+                if (typeof Object.bindProperties !== "undefined") {
+                    survivors.push("Object.bindProperties");
                 }
                 if (survivors.length > 0) {
                     throw new Error("Failed to neutralize globals: " + survivors.join(", "));
@@ -95,14 +111,14 @@ public class McpToolScriptExecutor {
     // The functions and the object are fixed in place so a script cannot swap one out and then believe the result it
     // gets back came from the tool. ECMAScript 5.1 only: Nashorn has no let, const, arrow functions or template literals.
     private static final String TOOLS_PRELUDE = """
-            var tools = (function () {
-                var names = JSON.parse(__astahToolNamesJson);
+            var tools = (function (dispatcher, toolNamesJson) {
+                var names = JSON.parse(toolNamesJson);
                 var t = {};
                 for (var i = 0; i < names.length; i++) {
                     (function (name) {
                         Object.defineProperty(t, name, {
                             value: function (args) {
-                                var json = __astahToolDispatcher.invoke(
+                                var json = dispatcher.invoke(
                                     name,
                                     JSON.stringify(args === undefined || args === null ? {} : args));
                                 return json === null || json === "" ? null : JSON.parse(json);
@@ -114,14 +130,25 @@ public class McpToolScriptExecutor {
                     })(names[i]);
                 }
                 return Object.freeze(t);
-            })();
-
+            })(__astahToolDispatcher, __astahToolNamesJson);
+            
             Object.defineProperty(this, "tools", {
                 value: tools,
                 writable: false,
                 configurable: false,
                 enumerable: true
             });
+            
+            (function (global) {
+                var passed = ["__astahToolDispatcher", "__astahToolNamesJson"];
+                for (var i = 0; i < passed.length; i++) {
+                    Object.defineProperty(global, passed[i], { writable: false, configurable: false });
+                    var held = Object.getOwnPropertyDescriptor(global, passed[i]);
+                    if (!held || held.writable || held.configurable) {
+                        throw new Error("Failed to lock " + passed[i]);
+                    }
+                }
+            })(this);
             """;
     
     // Read on use rather than taken at construction: the registry may list the tool this executor runs for, so it can only be built after that tool is.
@@ -225,9 +252,9 @@ public class McpToolScriptExecutor {
             return Result.failure("No JavaScript engine is available for the mcp tool script", -1, -1, -1, "", "", ModelChangesKind.NONE);
         }
         
-        // Capture print() and error output per run instead of hijacking System.out/err
-        engine.getContext().setWriter(new PrintWriter(new StopWhenInterruptedWriter(output), true));
-        engine.getContext().setErrorWriter(new PrintWriter(new StopWhenInterruptedWriter(errorOutput), true));
+        // Capture print() and error output per run instead of hijacking System.out/err, with every line ending in LF
+        engine.getContext().setWriter(new LfLineEndingPrintWriter(new StopWhenInterruptedWriter(output)));
+        engine.getContext().setErrorWriter(new LfLineEndingPrintWriter(new StopWhenInterruptedWriter(errorOutput)));
         
         // Order matters. The hardening has to complete before anything else is put into the engine, because it
         // deletes global names, and before any script runs, because that is what it is protecting them from.

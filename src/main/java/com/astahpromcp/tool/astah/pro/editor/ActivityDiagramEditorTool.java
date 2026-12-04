@@ -14,6 +14,7 @@ import com.astahpromcp.tool.astah.pro.presentation.outputdto.NodePresentationDTO
 import com.astahpromcp.tool.astah.pro.presentation.outputdto.assembler.NodePresentationDTOAssembler;
 import com.astahpromcp.tool.astah.pro.TransactionSupport;
 import com.change_vision.jude.api.inf.editor.ActivityDiagramEditor;
+import com.change_vision.jude.api.inf.model.IAction;
 import com.change_vision.jude.api.inf.model.IActivityDiagram;
 import com.change_vision.jude.api.inf.model.IClass;
 import com.change_vision.jude.api.inf.model.IDiagram;
@@ -165,7 +166,7 @@ public class ActivityDiagramEditorTool extends AstahToolProvider {
             
             ToolSupport.toolDefinitionReturningDtoAndContents(
                 "create_partition",
-                "Create a new partition by specifying the super partition (specified by presentation ID) and the previous partition (specified by presentation ID) on the specified activity diagram (specified by ID), and return the newly created node presentation of the partition along with the updated diagram image in low resolution. The super partition and the previous partition must be partitions on the target activity diagram with the same orientation as the new partition, and the previous partition must be a sub partition of the super partition. The new partition is inserted right after the previous partition. If the previous partition is an empty string, the new partition is appended after the last partition (the last sub partition of the super partition, if specified), so it cannot be inserted before the first one. If the super partition is an empty string, the new partition is placed in the super partition of the previous partition, or at the top level when the previous partition is also empty. When the new partition is inserted between existing partitions, every presentation whose left edge (top edge for a horizontal partition) is at or beyond the insertion position moves right (down) by the width (height) of the new partition, whether it is inside a partition or not. When it is appended after the last partition, nothing moves, so presentations placed beyond the last partition may end up inside the new one.",
+                "Create a new partition by specifying the super partition (specified by presentation ID) and the previous partition (specified by presentation ID) on the specified activity diagram (specified by ID), and return the newly created node presentation of the partition along with the updated diagram image in low resolution. The super partition and the previous partition must be partitions on the target activity diagram with the same orientation as the new partition, and the previous partition must be a sub partition of the super partition. The new partition is inserted right after the previous partition. If the previous partition is an empty string, the new partition is appended after the last partition (the last sub partition of the super partition, if specified), so it cannot be inserted before the first one. If the super partition is an empty string, the new partition is placed in the super partition of the previous partition, or at the top level when the previous partition is also empty. When the new partition is inserted between existing partitions, every presentation whose left edge (top edge for a horizontal partition) is at or beyond the insertion position moves right (down) by the width (height) of the new partition, whether it is inside a partition or not. When it is appended after the last partition, nothing moves, so presentations placed beyond the last partition may end up inside the new one. A hidden top-level partition is placed in a dimension partition that Astah adds, such as Dimension0, and their headers lie between about y = -70 and y = 0 (x = -70 and x = 0 for horizontal partitions).",
                 this::createPartition,
                 NewPartitionDTO.class,
                 NodePresentationDTO.class),
@@ -601,6 +602,12 @@ public class ActivityDiagramEditorTool extends AstahToolProvider {
         IActivityDiagram astahActivityDiagram = astahProToolSupport.getActivityDiagram(param.targetActivityDiagramId());
         IClass astahBaseClass = astahProToolSupport.getClassOrPrimitiveType(param.baseClassId());
         INodePresentation astahParentAction = astahProToolSupport.getNodePresentation(param.parentActionId());
+        
+        if (!(astahParentAction.getModel() instanceof IAction)) {
+            throw new IllegalArgumentException(String.format(
+                "The parent action (ID: %s) must be the presentation of an action (actual type: %s).",
+                param.parentActionId(), astahParentAction.getType()));
+        }
         
         activityDiagramEditor.setDiagram(astahActivityDiagram);
         

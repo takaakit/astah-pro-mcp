@@ -49,7 +49,9 @@ The script environment, where it differs from plain JavaScript.
 
 Your script runs on Nashorn, which implements ECMAScript 5.1. Declare variables with 'var', and write functions with the 'function' keyword: arrow functions, classes and template literals are not available.
 
-The global variable 'astah', and its alias 'projectAccessor', is the ProjectAccessor of the running Astah. Load any other Java class with Java.type() or new JavaImporter(); importPackage is unavailable. Print output with print(); console.log is unavailable.
+The global variable 'astah', and its alias 'projectAccessor', is the ProjectAccessor of the running Astah. Load the classes of the Astah API (com.change_vision.jude.api.inf), java.awt.geom.Point2D and java.awt.Color with Java.type(); no other Java class can be loaded, and importPackage is unavailable. Print output with print(); console.log is unavailable.
+
+A script cannot reach files, the network or the project as a whole. Saving, opening, creating or closing a project, importing or exporting XMI, exporting diagram images and registering listeners are refused, and so is a member whose name is computed at run time. A list or a set the Astah API returns can be read but not changed, and a member that hands out a whole map, such as getProperties, is refused: read one value with getProperty instead.
 
 Wrap every change to the model in a transaction, and abort it when a change fails:
 

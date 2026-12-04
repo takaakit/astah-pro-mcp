@@ -71,7 +71,7 @@ public class CombinedFragmentTool extends AstahToolProvider {
             // Note: To set the height of an interaction operand, the index of the operand known by the combined fragment is required. Therefore, this tool is defined as a tool for the combined fragment rather than for the interaction operand.
             ToolSupport.toolDefinitionReturningDto(
                 "set_height_of_interaction_operand",
-                "Set the height of the specified interaction operand (specified by 1-based index) of the specified combined fragment (specified by the ID of its node presentation), and return the node presentation of the combined fragment after it is set. The height must be at least 10, and, for an operand other than the last one, must keep every message drawn in the operand above its bottom; otherwise nothing is changed and an error is returned. Setting the height of the last operand (for an opt or a loop, its only operand) makes Astah permanently stop recording which lifelines and messages the operands of the combined fragment hold, even those drawn later, so get_interaction_operand_info reports matchesDiagram false for them. To avoid this, create the combined fragment at the height it needs and set the heights of the other operands only; the last operand takes the rest. Note that, since there is no node presentation for an interaction operand, the node presentation returned is that of the combined fragment containing the interaction operand.",
+                "Set the height of the specified interaction operand (specified by 1-based index) of the specified combined fragment (specified by the ID of its node presentation), and return the node presentation of the combined fragment after it is set. The height must be at least 10, and, for an operand other than the last one, must keep every message drawn in the operand above its bottom; otherwise nothing is changed and an error is returned. The height of the last operand (for an opt or a loop, its only operand) cannot be set: setting it makes Astah permanently stop recording which lifelines and messages the operands of the combined fragment hold, even those drawn later, so get_interaction_operand_info reports matchesDiagram false for them. To avoid this, create the combined fragment at the height it needs and set the heights of the other operands only; the last operand takes the rest. Note that, since there is no node presentation for an interaction operand, the node presentation returned is that of the combined fragment containing the interaction operand.",
                 this::setHeightOfInteractionOperand,
                 InteractionOperandIndexWithHeightDTO.class,
                 NodePresentationDTO.class)
@@ -137,6 +137,13 @@ public class CombinedFragmentTool extends AstahToolProvider {
         // Validate the target interaction operand index
         if (param.targetInteractionOperandIndex() < 1 || param.targetInteractionOperandIndex() > astahCombinedFragment.getInteractionOperands().length) {
             throw new IllegalArgumentException("Invalid interaction operand index: " + param.targetInteractionOperandIndex());
+        }
+        
+        // Setting the length of the last operand, even to the one it has, empties Astah's record of what the operands hold for good.
+        if (param.targetInteractionOperandIndex() == astahCombinedFragment.getInteractionOperands().length) {
+            throw new IllegalArgumentException(String.format(
+                "Interaction operand %d is the last one of this combined fragment, so its height cannot be set: setting it makes Astah permanently stop recording which lifelines and messages the operands hold. Nothing was changed. To change the height of the combined fragment, create it again as dgm_guide describes.",
+                param.targetInteractionOperandIndex()));
         }
         
         if (param.height() < MIN_INTERACTION_OPERAND_HEIGHT) {

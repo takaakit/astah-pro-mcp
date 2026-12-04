@@ -9,6 +9,7 @@ import com.astahpromcp.tool.astah.pro.model.inputdto.LifelineWithLengthDTO;
 import com.astahpromcp.tool.astah.pro.model.outputdto.LifelineDTO;
 import com.astahpromcp.tool.astah.pro.presentation.outputdto.NodePresentationDTO;
 import com.change_vision.jude.api.inf.AstahAPI;
+import com.change_vision.jude.api.inf.exception.InvalidEditingException;
 import com.change_vision.jude.api.inf.model.IClass;
 import com.change_vision.jude.api.inf.model.ILifeline;
 import com.change_vision.jude.api.inf.presentation.INodePresentation;
@@ -22,6 +23,9 @@ import org.junit.jupiter.api.Test;
 import java.lang.reflect.Method;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 public class LifelineToolTest {
     
@@ -175,12 +179,13 @@ public class LifelineToolTest {
         // ----------------------------------------
         // Call setLength()
         // ----------------------------------------
-        assertThrows(Exception.class, () ->
+        assertThrows(Exception.class, () -> {
             TestSupport.instance().invokeToolMethodReturningDto(
                 setLength,
                 tool,
                 inputDTO,
-                NodePresentationDTO.class));
+                NodePresentationDTO.class);
+        });
     }
     
     @Test
@@ -190,7 +195,7 @@ public class LifelineToolTest {
             ILifeline.class,
             "foo");
         
-        // Get a node presentation on the same diagram that does not draw a lifeline
+        // Get node presentation
         INodePresentation notLifelinePresentation = null;
         for (IPresentation presentation : lifeline.getPresentations()[0].getDiagram().getPresentations()) {
             if (presentation instanceof INodePresentation
@@ -209,12 +214,13 @@ public class LifelineToolTest {
         // ----------------------------------------
         // Call setLength()
         // ----------------------------------------
-        assertThrows(Exception.class, () ->
+        assertThrows(Exception.class, () -> {
             TestSupport.instance().invokeToolMethodReturningDto(
                 setLength,
                 tool,
                 inputDTO,
-                NodePresentationDTO.class));
+                NodePresentationDTO.class);
+        });
     }
     
     @Test
@@ -234,18 +240,86 @@ public class LifelineToolTest {
         // ----------------------------------------
         // Call setLength()
         // ----------------------------------------
-        Exception exception = assertThrows(Exception.class, () ->
+        Exception exception = assertThrows(Exception.class, () -> {
             TestSupport.instance().invokeToolMethodReturningDto(
                 setLength,
                 tool,
                 inputDTO,
-                NodePresentationDTO.class));
+                NodePresentationDTO.class);
+        });
         
         // Check exception
         assertInstanceOf(IllegalArgumentException.class, exception.getCause());
         assertTrue(exception.getCause().getMessage().contains("Cannot set the length of the lifeline 'foo : Foo' to 10: it is too short"));
+        assertInstanceOf(InvalidEditingException.class, exception.getCause().getCause());
         
         // Check that the length is unchanged
         assertEquals(lengthBefore, lifelinePresentation.getProperty(Key.LIFELINE_LENGTH));
+    }
+    
+    @Test
+    void setLength_ng_notPositive() throws Exception {
+        // Get lifeline
+        ILifeline lifeline = (ILifeline) TestSupport.instance().getNamedElementByClassAndName(
+            ILifeline.class,
+            "foo");
+        IPresentation lifelinePresentation = lifeline.getPresentations()[0];
+        String lengthBefore = lifelinePresentation.getProperty(Key.LIFELINE_LENGTH);
+        
+        // Create input DTO
+        LifelineWithLengthDTO inputDTO = new LifelineWithLengthDTO(
+            lifelinePresentation.getID(),
+            0);
+        
+        // ----------------------------------------
+        // Call setLength()
+        // ----------------------------------------
+        Exception exception = assertThrows(Exception.class, () -> {
+            TestSupport.instance().invokeToolMethodReturningDto(
+                setLength,
+                tool,
+                inputDTO,
+                NodePresentationDTO.class);
+        });
+        
+        // Check exception
+        assertInstanceOf(IllegalArgumentException.class, exception.getCause());
+        assertEquals("The length of a lifeline must be greater than 0: 0", exception.getCause().getMessage());
+        
+        // Check that the length is unchanged
+        assertEquals(lengthBefore, lifelinePresentation.getProperty(Key.LIFELINE_LENGTH));
+    }
+    
+    @Test
+    void setLength_ng_readOnly() throws Exception {
+        // Astah rejects an edit of a read-only lifeline this way, which the test model has none of
+        INodePresentation lifelinePresentation = mock(INodePresentation.class);
+        when(lifelinePresentation.getType()).thenReturn("Lifeline");
+        doThrow(new InvalidEditingException(InvalidEditingException.READ_ONLY_KEY, InvalidEditingException.READ_ONLY_MESSAGE))
+            .when(lifelinePresentation).setProperty(Key.LIFELINE_LENGTH, "100");
+        
+        AstahProToolSupport astahProToolSupport = mock(AstahProToolSupport.class);
+        when(astahProToolSupport.getNodePresentation("read-only-lifeline")).thenReturn(lifelinePresentation);
+        
+        LifelineTool toolWithMock = new LifelineTool(
+            projectAccessor,
+            new TransactionSupport(projectAccessor.getTransactionManager()),
+            astahProToolSupport);
+        
+        // ----------------------------------------
+        // Call setLength()
+        // ----------------------------------------
+        Exception exception = assertThrows(Exception.class, () -> {
+            TestSupport.instance().invokeToolMethodReturningDto(
+                setLength,
+                toolWithMock,
+                new LifelineWithLengthDTO("read-only-lifeline", 100),
+                NodePresentationDTO.class);
+        });
+        
+        // Check exception
+        InvalidEditingException cause = assertInstanceOf(InvalidEditingException.class, exception.getCause());
+        assertEquals(InvalidEditingException.READ_ONLY_KEY, cause.getKey());
+        assertEquals(InvalidEditingException.READ_ONLY_MESSAGE, cause.getMessage());
     }
 }

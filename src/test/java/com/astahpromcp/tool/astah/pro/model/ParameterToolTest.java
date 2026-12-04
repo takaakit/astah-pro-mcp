@@ -7,6 +7,7 @@ import com.astahpromcp.tool.astah.pro.model.inputdto.ParameterWithTypeDTO;
 import com.astahpromcp.tool.astah.pro.model.inputdto.ParameterWithTypeExpressionDTO;
 import com.astahpromcp.tool.astah.pro.model.outputdto.ParameterDTO;
 import com.change_vision.jude.api.inf.AstahAPI;
+import com.change_vision.jude.api.inf.exception.InvalidEditingException;
 import com.change_vision.jude.api.inf.model.IClass;
 import com.change_vision.jude.api.inf.model.IParameter;
 import com.change_vision.jude.api.inf.project.ProjectAccessor;
@@ -17,6 +18,9 @@ import org.junit.jupiter.api.Test;
 import java.lang.reflect.Method;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 public class ParameterToolTest {
     
@@ -124,5 +128,94 @@ public class ParameterToolTest {
         
         // Check type expression after setting
         assertEquals("long", parameter.getTypeExpression());
+    }
+    
+    @Test
+    void setTypeExpression_ng_typeNotFound() throws Exception {
+        // Get parameter
+        IParameter parameter = (IParameter) TestSupport.instance().getNamedElementByClassAndName(
+            IParameter.class,
+            "param1");
+        String typeExpressionBefore = parameter.getTypeExpression();
+        
+        // ----------------------------------------
+        // Call setTypeExpression()
+        // ----------------------------------------
+        Exception exception = assertThrows(Exception.class, () -> {
+            TestSupport.instance().invokeToolMethodReturningDto(
+                setTypeExpression,
+                tool,
+                new ParameterWithTypeExpressionDTO(parameter.getId(), "List<int>"),
+                ParameterDTO.class);
+        });
+        
+        // Check exception
+        InvalidEditingException cause = assertInstanceOf(InvalidEditingException.class, exception.getCause());
+        assertEquals(InvalidEditingException.NO_TARGET_CLASSIFIER_KEY, cause.getKey());
+        assertTrue(cause.getMessage().contains("Target classifier doesn't exist. If the type is not a primitive type, create a model element with that exact name"));
+        assertInstanceOf(InvalidEditingException.class, cause.getCause());
+        
+        // Check that the type expression is unchanged
+        assertEquals(typeExpressionBefore, parameter.getTypeExpression());
+    }
+    
+    @Test
+    void setTypeExpression_ng_blank() throws Exception {
+        // Get parameter
+        IParameter parameter = (IParameter) TestSupport.instance().getNamedElementByClassAndName(
+            IParameter.class,
+            "param1");
+        String typeExpressionBefore = parameter.getTypeExpression();
+        
+        // ----------------------------------------
+        // Call setTypeExpression()
+        // ----------------------------------------
+        Exception exception = assertThrows(Exception.class, () -> {
+            TestSupport.instance().invokeToolMethodReturningDto(
+                setTypeExpression,
+                tool,
+                new ParameterWithTypeExpressionDTO(parameter.getId(), "   "),
+                ParameterDTO.class);
+        });
+        
+        // Check exception
+        InvalidEditingException cause = assertInstanceOf(InvalidEditingException.class, exception.getCause());
+        assertEquals(InvalidEditingException.NO_TARGET_CLASSIFIER_KEY, cause.getKey());
+        assertEquals(InvalidEditingException.NO_TARGET_CLASSIFIER_MESSAGE, cause.getMessage());
+        
+        // Check that the type expression is unchanged
+        assertEquals(typeExpressionBefore, parameter.getTypeExpression());
+    }
+    
+    @Test
+    void setTypeExpression_ng_readOnly() throws Exception {
+        // Astah rejects an edit of a read-only parameter this way, which the test model has none of
+        IParameter parameter = mock(IParameter.class);
+        doThrow(new InvalidEditingException(InvalidEditingException.READ_ONLY_KEY, InvalidEditingException.READ_ONLY_MESSAGE))
+            .when(parameter).setTypeExpression("List<int>");
+        
+        AstahProToolSupport astahProToolSupport = mock(AstahProToolSupport.class);
+        when(astahProToolSupport.getParameter("read-only-parameter")).thenReturn(parameter);
+        
+        ParameterTool toolWithMock = new ParameterTool(
+            projectAccessor,
+            new TransactionSupport(projectAccessor.getTransactionManager()),
+            astahProToolSupport);
+        
+        // ----------------------------------------
+        // Call setTypeExpression()
+        // ----------------------------------------
+        Exception exception = assertThrows(Exception.class, () -> {
+            TestSupport.instance().invokeToolMethodReturningDto(
+                setTypeExpression,
+                toolWithMock,
+                new ParameterWithTypeExpressionDTO("read-only-parameter", "List<int>"),
+                ParameterDTO.class);
+        });
+        
+        // Check exception
+        InvalidEditingException cause = assertInstanceOf(InvalidEditingException.class, exception.getCause());
+        assertEquals(InvalidEditingException.READ_ONLY_KEY, cause.getKey());
+        assertEquals(InvalidEditingException.READ_ONLY_MESSAGE, cause.getMessage());
     }
 }

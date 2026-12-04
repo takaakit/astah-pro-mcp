@@ -185,7 +185,49 @@ public class AstahProToolSupport {
         
         return new ArrayList<>(astahDiagrams.values());
     }
-    
+
+    // Fail unless the presentation is drawn on the given diagram. The diagram editors do not check this themselves.
+    public static void requireOnDiagram(IPresentation astahPresentation, String role, IDiagram astahDiagram, String diagramRole, String remedy) {
+        IDiagram astahActualDiagram = astahPresentation.getDiagram();
+        if (astahActualDiagram != null && astahActualDiagram.getId().equals(astahDiagram.getId())) {
+            return;
+        }
+
+        throw new IllegalArgumentException(String.format(
+            "The %s (ID: %s) is %s, not on the %s '%s' (ID: %s).%s",
+            role, astahPresentation.getID(),
+            astahActualDiagram == null ? "on no diagram" : String.format("on the diagram '%s' (ID: %s)", astahActualDiagram.getName(), astahActualDiagram.getId()),
+            diagramRole, astahDiagram.getName(), astahDiagram.getId(),
+            remedy));
+    }
+
+    // requireOnDiagram() for a tool that is told which diagram to work on
+    public static void requireOnTargetDiagram(IPresentation astahPresentation, String role, IDiagram astahTargetDiagram) {
+        requireOnDiagram(astahPresentation, role, astahTargetDiagram, "target diagram",
+            " Pass a presentation drawn on the target diagram, or the ID of the diagram it is drawn on as the target diagram.");
+    }
+
+    // Fail unless the node presentation is of one of the given types, named as IPresentation.getType() names them (such as "Topic")
+    public static void requireNodeType(INodePresentation astahNodePresentation, String role, String... typeNames) {
+        if (Arrays.asList(typeNames).contains(astahNodePresentation.getType())) {
+            return;
+        }
+
+        throw new IllegalArgumentException(String.format(
+            "The %s (ID: %s) must be one of the following node presentation types: %s (actual type: %s).",
+            role, astahNodePresentation.getID(), String.join(", or ", typeNames), astahNodePresentation.getType()));
+    }
+
+    // Resolve the ID of a node presentation that a tool is to work on, and require it to be of one of the given types (any type when none is given) and to be drawn on the target diagram
+    public INodePresentation getNodePresentationOnTargetDiagram(String id, String role, IDiagram astahTargetDiagram, String... typeNames) {
+        INodePresentation astahNodePresentation = getNodePresentation(id);
+        if (typeNames.length > 0) {
+            requireNodeType(astahNodePresentation, role, typeNames);
+        }
+        requireOnTargetDiagram(astahNodePresentation, role, astahTargetDiagram);
+        return astahNodePresentation;
+    }
+
     public IClassDiagram getClassDiagram(String id) {
         return getEntity(id, IClassDiagram.class, "class diagram");
     }

@@ -6,7 +6,10 @@ import com.astahpromcp.tool.ToolCallStatistics;
 import com.astahpromcp.tool.ToolDefinition;
 import com.astahpromcp.tool.common.ScriptLine;
 import com.astahpromcp.tool.manifest.NotMcpToolScriptCallableReason;
+import io.modelcontextprotocol.json.McpJsonDefaults;
+import io.modelcontextprotocol.json.schema.JsonSchemaValidator;
 import io.modelcontextprotocol.spec.McpSchema;
+import io.modelcontextprotocol.util.ToolInputValidator;
 import tools.jackson.databind.JsonNode;
 
 import java.nio.charset.StandardCharsets;
@@ -23,6 +26,9 @@ import java.util.Map;
 // One instance serves one mcp tool script run: the call counter, the first failure and the run's completion are per-run state.
 public final class McpToolScriptDispatcher {
 
+    // The validator the MCP server holds a direct call to
+    private static final JsonSchemaValidator INPUT_VALIDATOR = McpJsonDefaults.getSchemaValidator();
+    
     private final AstahToolRegistry registry;
     private final McpToolScriptHost host;
     private final McpToolScriptRunCompletion completion;
@@ -98,6 +104,12 @@ public final class McpToolScriptDispatcher {
         
         Map<String, Object> parsedArguments = parseArguments(toolName, arguments);
         
+        // Hold the arguments to the tool's input schema, as the server does before a direct call reaches its handler.
+        McpSchema.CallToolResult invalid = ToolInputValidator.validate(definition.toolSchema(), parsedArguments, true, INPUT_VALIDATOR);
+        if (invalid != null) {
+            throw new IllegalArgumentException(errorTextOf(invalid, toolName));
+        }
+        
         McpSchema.CallToolRequest request = new McpSchema.CallToolRequest(toolName, parsedArguments, null);
         
         // The exchange is unused: every handler this server builds ignores it (the three factory methods in
@@ -113,19 +125,7 @@ public final class McpToolScriptDispatcher {
         }
         
         if (Boolean.TRUE.equals(result.isError())) {
-            StringBuilder message = new StringBuilder();
-            if (result.content() != null) {
-                for (McpSchema.Content content : result.content()) {
-                    if (content instanceof McpSchema.TextContent text && text.text() != null) {
-                        if (!message.isEmpty()) {
-                            message.append('\n');
-                        }
-                        message.append(text.text());
-                    }
-                }
-            }
-            
-            throw new RuntimeException(message.isEmpty() ? "'" + toolName + "' failed." : message.toString());
+            throw new RuntimeException(errorTextOf(result, toolName));
         }
         
         Object structuredContent = result.structuredContent();
@@ -150,6 +150,22 @@ public final class McpToolScriptDispatcher {
         }
         
         return resultJson;
+    }
+    
+    // The text of an error result, the same lines a direct caller reads, or a fallback naming the tool when it carries none.
+    private static String errorTextOf(McpSchema.CallToolResult result, String toolName) {
+        StringBuilder message = new StringBuilder();
+        if (result.content() != null) {
+            for (McpSchema.Content content : result.content()) {
+                if (content instanceof McpSchema.TextContent text && text.text() != null) {
+                    if (!message.isEmpty()) {
+                        message.append('\n');
+                    }
+                    message.append(text.text());
+                }
+            }
+        }
+        return message.isEmpty() ? "'" + toolName + "' failed." : message.toString();
     }
     
     // Every tool function name, as a JSON array, for the prelude to build the tools object from.

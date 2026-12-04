@@ -53,7 +53,8 @@ public enum DocumentType {
             "Read it to learn the theory of Domain-Driven Design (DDD).",
             new DocumentSource.Pdf(
                 "https://www.domainlanguage.com/wp-content/uploads/2016/05/DDD_Reference_2015-03.pdf",
-                "ddd_reference_2015_03")),
+                "ddd_reference_2015_03",
+                List.of(new DocumentSource.PageRange(6, 59)))),
     
     @JsonProperty("ocl_spec")
     OCL_SPEC(
@@ -61,7 +62,8 @@ public enum DocumentType {
             "Read it to learn the theory of OCL.",
             new DocumentSource.Pdf(
                 "https://www.omg.org/spec/OCL/2.4/PDF",
-                "ocl_specification_2_4")),
+                "ocl_specification_2_4",
+                List.of(new DocumentSource.PageRange(21, 254)))),
     
     @JsonProperty("marte_spec")
     MARTE_SPEC(
@@ -69,7 +71,8 @@ public enum DocumentType {
             "Read it to learn the theory of MARTE.",
             new DocumentSource.Pdf(
                 "https://www.omg.org/spec/MARTE/1.3/PDF",
-                "marte_specification_1_3")),
+                "marte_specification_1_3",
+                List.of(new DocumentSource.PageRange(23, 39), new DocumentSource.PageRange(41, 766), new DocumentSource.PageRange(773, 774)))),
     
     @JsonProperty("uafml_spec")
     UAFML_SPEC(
@@ -77,7 +80,8 @@ public enum DocumentType {
             "Consult it when creating or editing a UAF model or diagram, to learn which UAF stereotype to apply to which UML element and which elements each UAF view shows.",
             new DocumentSource.Pdf(
                 "https://www.omg.org/spec/UAF/1.3/UAFML/PDF",
-                "uafml_specification_1_3")),
+                "uafml_specification_1_3",
+                List.of(new DocumentSource.PageRange(17, 297)))),
     
     @JsonProperty("bpmn_profile_spec")
     BPMN_PROFILE_SPEC(
@@ -85,7 +89,8 @@ public enum DocumentType {
             "Consult it when drawing a BPMN process or collaboration, to learn how to express it as a UML activity diagram: which UML element to use for each BPMN element and which stereotype to apply to it.",
             new DocumentSource.Pdf(
                 "https://www.omg.org/spec/BPMNProfile/1.0/PDF",
-                "bpmn_profile_specification_1_0")),
+                "bpmn_profile_specification_1_0",
+                List.of(new DocumentSource.PageRange(9, 10), new DocumentSource.PageRange(13, 79)))),
     
     @JsonProperty("odm_uml_owl")
     ODM_UML_OWL(
@@ -103,7 +108,8 @@ public enum DocumentType {
             "Read it to learn the theory of Systems Engineering.",
             new DocumentSource.Pdf(
                 "https://www.nasa.gov/wp-content/uploads/2018/09/nasa_systems_engineering_handbook_0.pdf",
-                "nasa_systems_engineering_handbook"));
+                "nasa_systems_engineering_handbook",
+                List.of(new DocumentSource.PageRange(11, 214), new DocumentSource.PageRange(216, 249), new DocumentSource.PageRange(254, 269))));
     
     // The name of the document, as the texts that announce it write it
     private final String title;
