@@ -283,7 +283,7 @@ public class ImageCaptureSupport {
         log.debug("Crop diagram image as PNG: {} (x={}, y={}, width={}, height={})", diagramId, x, y, width, height);
         
         if (width <= 0 || height <= 0) {
-            throw new Exception("Crop width and height must be positive: width=" + width + ", height=" + height);
+            throw new IllegalArgumentException("Crop width and height must be positive: width=" + width + ", height=" + height);
         }
         
         IDiagram astahDiagram = astahProToolSupport.getDiagram(diagramId);
@@ -300,7 +300,7 @@ public class ImageCaptureSupport {
         if (x < boundX || y < boundY
                 || x + (double) width > boundX + boundWidth
                 || y + (double) height > boundY + boundHeight) {
-            throw new Exception(String.format(Locale.ROOT,
+            throw new IllegalArgumentException(String.format(Locale.ROOT,
                 "The specified crop area extends outside the diagram bounds. The diagram bound rectangle is x=%.1f, y=%.1f, width=%.1f, height=%.1f, but the requested crop area (x=%d, y=%d, width=%d, height=%d) does not fit within it. Specify a crop area that lies inside the diagram bound rectangle (obtainable via the get_dgm_rectangle tool).",
                 boundX, boundY, boundWidth, boundHeight, x, y, width, height));
         }
@@ -332,7 +332,7 @@ public class ImageCaptureSupport {
         int pixelHeight = pixelBottom - pixelTop;
         
         if (pixelWidth <= 0 || pixelHeight <= 0) {
-            throw new Exception(String.format(
+            throw new IllegalArgumentException(String.format(
                 "The specified crop area is too small to produce an image. The requested crop area (x=%d, y=%d, width=%d, height=%d) maps to an empty pixel region.", x, y, width, height));
         }
         

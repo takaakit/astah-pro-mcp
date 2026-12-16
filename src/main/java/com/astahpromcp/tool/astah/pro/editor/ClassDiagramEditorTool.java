@@ -65,7 +65,7 @@ public class ClassDiagramEditorTool extends AstahToolProvider {
             
             ToolSupport.toolDefinitionReturningDtoAndContents(
                 "create_asso_class_prst",
-                "Create a new association class presentation of the specified class (specified by ID) between the specified source node presentation (specified by ID) and the specified target node presentation (specified by ID) on the specified class diagram (specified by ID), and return the newly created node and link presentations along with the updated diagram image in low resolution. Both node presentations must be on the specified class diagram and must draw the classes at the two ends of the association class, in either order, and the association class must not already be drawn on that class diagram.",
+                "Create a new association class presentation of the specified association class (specified by ID) between the specified source node presentation (specified by ID) and the specified target node presentation (specified by ID) on the specified class diagram (specified by ID), and return the newly created node and link presentations along with the updated diagram image in low resolution. Both node presentations must be on the specified class diagram and must draw the classes at the two ends of the association class, in either order, and the association class must not already be drawn on that class diagram.",
                 this::createAssociationClassPresentation,
                 NewAssociationClassPresentationDTO.class,
                 PresentationListDTO.class),

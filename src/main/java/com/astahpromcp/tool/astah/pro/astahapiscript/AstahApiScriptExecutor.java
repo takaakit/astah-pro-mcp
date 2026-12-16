@@ -4,6 +4,7 @@ import com.astahpromcp.config.McpServerConfig;
 import com.astahpromcp.tool.astah.pro.WatchedRunner;
 import com.astahpromcp.tool.common.BoundedWriter;
 import com.astahpromcp.tool.common.LfLineEndingPrintWriter;
+import com.astahpromcp.tool.common.ScriptErrorMessage;
 import com.astahpromcp.tool.common.ScriptErrorOutput;
 import com.astahpromcp.tool.common.StopWhenInterruptedWriter;
 import com.change_vision.jude.api.inf.editor.TransactionManager;
@@ -228,7 +229,7 @@ public class AstahApiScriptExecutor {
             
         } else if (error instanceof ScriptException exception) {
             return Result.failure(
-                withAbortFailureNote(scriptErrorMessage(exception), abortFailure),
+                withAbortFailureNote(ScriptErrorMessage.of(exception), abortFailure),
                 exception.getLineNumber(),
                 exception.getColumnNumber(),
                 output.toString(),
@@ -278,14 +279,5 @@ public class AstahApiScriptExecutor {
             return trimmed + " " + note;
         }
         return trimmed + ". " + note;
-    }
-    
-    private static String scriptErrorMessage(ScriptException exception) {
-        String message = exception.getLocalizedMessage();
-        if (message == null) {
-            return exception.toString();
-        } else {
-            return message.replaceFirst("javax\\.script\\.ScriptException: ", "");
-        }
     }
 }

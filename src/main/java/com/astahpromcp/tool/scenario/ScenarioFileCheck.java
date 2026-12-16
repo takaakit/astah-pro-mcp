@@ -51,6 +51,8 @@ final class ScenarioFileCheck {
     private static final List<String> ABSTRACT_SCENARIO_PARTS = List.of("Summary", "Narrative", "Key Quality Attributes");
     // The parts of the abstract scenario that are written as text, which must not be empty
     private static final List<String> ABSTRACT_SCENARIO_TEXT_PARTS = List.of("Summary", "Narrative");
+    // A question of a stakeholder's perspective under "# Perspectives": its ID, the quality attribute it is asked for, and the question, as in "P-01 (Usability): How many steps ...?"
+    private static final Pattern PERSPECTIVE_QUESTION = Pattern.compile("^[*_`]*(P-\\d+)[*_`]*\\s*\\(([^()]*)\\)[*_`]*\\s*:?[*_`]*\\s*(.*)$", Pattern.CASE_INSENSITIVE);
 
     // The sections the architecture scenario development steps write, with the steps that write them
     private static final List<KnownHeading> SECTION_HEADINGS = List.of(
@@ -60,30 +62,39 @@ final class ScenarioFileCheck {
             new KnownHeading("Trade-off Matrix", "step 5"),
             new KnownHeading("Trade-off Resolutions", "step 5"),
             new KnownHeading("Unresolved Trade-offs", "step 5"),
-            new KnownHeading("Abstract Scenario", "step 6"));
+            new KnownHeading("Perspectives", "step 6"),
+            new KnownHeading("Abstract Scenario", "step 7"));
     private static final List<KnownHeading> ABSTRACT_SCENARIO_PART_HEADINGS = ABSTRACT_SCENARIO_PARTS.stream()
-            .map(part -> new KnownHeading(part, "step 6"))
+            .map(part -> new KnownHeading(part, "step 7"))
             .toList();
-    // The section that step 9 of the architecture scenario development writes while the architecture is edited, which does not keep the scenarios from being fully developed
+    // The section that step 10 of the architecture scenario development writes while the architecture is edited, which does not keep the scenarios from being fully developed
     private static final List<KnownHeading> DECISION_HEADINGS = List.of(
-            new KnownHeading("Architecture Decisions", "step 9"));
+            new KnownHeading("Architecture Decisions", "step 10"));
 
     private ScenarioFileCheck() {
     }
 
-    // What the check found: the work type the file names, the sections that say whose file it is, what keeps the scenarios from being fully developed, the IDs of the concrete scenarios, and what is wrong with the architecture decisions.
+    // What the check found: the work type the file names, the sections that say whose file it is, what keeps the scenarios from being fully developed, the concrete scenarios, and what is wrong with the architecture decisions.
     // The architecture decisions are recorded while the architecture is edited, after the scenarios are fully developed, so what is wrong with them does not keep the scenarios from being so.
     record Result(
         Optional<WorkType> workType,
         String head,
         List<String> problems,
-        List<String> scenarioIds,
+        List<Scenario> scenarios,
         List<String> decisionProblems
     ) {
 
         boolean complete() {
             return problems.isEmpty();
         }
+    }
+
+    // A concrete scenario as the evaluation reads it: its ID; the stakeholder it is listed under, as written, or null when it is not listed under a stakeholder and a quality attribute; and the IDs of the questions that its stakeholder's perspective asks for its quality attribute
+    record Scenario(
+        String id,
+        String stakeholder,
+        List<String> questions
+    ) {
     }
 
     // A section: its heading line as written, and the lines under it
@@ -118,13 +129,42 @@ final class ScenarioFileCheck {
     ) {
     }
 
-    // The concrete scenarios: their IDs, each once, in the order in which they appear; the quality attribute each is listed under, in the form names are compared in; the quality attributes listed, in that form, with their names as written; and the Situation of each scenario that gives its three parts, as written
+    // The concrete scenarios: their IDs, each once, in the order in which they appear; the stakeholder and the quality attribute each is listed under; the quality attributes listed, in the form names are compared in, with their names as written; and the Situation of each scenario that gives its three parts, as written
     private record ConcreteScenarios(
         List<String> ids,
-        Map<String, String> qualityAttributeOf,
+        Map<String, Place> placeOf,
         Map<String, String> qualityAttributes,
         Map<String, String> situationOf
     ) {
+    }
+
+    // The stakeholder and the quality attribute that a concrete scenario is listed under, or that a question under "# Perspectives" is asked for, as written
+    private record Place(
+        String stakeholder,
+        String qualityAttribute
+    ) {
+
+        // The two in the form names are compared in
+        String key() {
+            return normalize(stakeholder) + "\n" + normalize(qualityAttribute);
+        }
+
+        String written() {
+            return stakeholder + " - " + qualityAttribute;
+        }
+    }
+
+    // A question under a stakeholder under "# Perspectives" as it is read: its ID, the stakeholder and the quality attribute it is asked for, and the question
+    private static final class PerspectiveQuestion {
+        final String id;
+        final Place place;
+        final StringBuilder text;
+
+        PerspectiveQuestion(String id, Place place, String text) {
+            this.id = id;
+            this.place = place;
+            this.text = new StringBuilder(text);
+        }
     }
 
     // The result for a file whose contents cannot be read at all
@@ -144,12 +184,30 @@ final class ScenarioFileCheck {
         ConcreteScenarios scenarios = checkConcreteScenarios(sections.get("concrete scenarios"), problems);
         checkTradeOffMatrix(sections.get("trade-off matrix"), scenarios, problems);
         checkTradeOffResolutions(sections.get("trade-off resolutions"), scenarios, problems);
+        List<PerspectiveQuestion> questions = checkPerspectives(sections.get("perspectives"), scenarios, problems);
         checkAbstractScenario(sections.get("abstract scenario"), scenarios.ids(), problems);
         List<String> decisionProblems = new ArrayList<>();
         checkRepeatedHeadings(sections, "# ", DECISION_HEADINGS, decisionProblems);
         checkArchitectureDecisions(sections.get("architecture decisions"), scenarios.ids(), decisionProblems);
 
-        return new Result(workType, head(sections), List.copyOf(problems), scenarios.ids(), List.copyOf(decisionProblems));
+        return new Result(workType, head(sections), List.copyOf(problems), scenariosOf(scenarios, questions), List.copyOf(decisionProblems));
+    }
+
+    // The concrete scenarios as the evaluation reads them, each with the questions its stakeholder's perspective asks for its quality attribute
+    private static List<Scenario> scenariosOf(ConcreteScenarios scenarios, List<PerspectiveQuestion> questions) {
+        return scenarios.ids().stream()
+                .map(id -> {
+                    Place place = scenarios.placeOf().get(id);
+                    if (place == null) {
+                        return new Scenario(id, null, List.of());
+                    }
+                    List<String> asked = questions.stream()
+                            .filter(question -> question.place.key().equals(place.key()))
+                            .map(question -> question.id)
+                            .toList();
+                    return new Scenario(id, place.stakeholder(), asked);
+                })
+                .toList();
     }
 
     // C0: a heading written more than once. The check reads the sections under it as one, so that what the later ones hold is not reported as missing.
@@ -196,7 +254,7 @@ final class ScenarioFileCheck {
     // C3
     private static ConcreteScenarios checkConcreteScenarios(Section concreteScenarios, List<String> problems) {
         Map<String, String> texts = new LinkedHashMap<>();
-        Map<String, String> qualityAttributeOf = new LinkedHashMap<>();
+        Map<String, Place> placeOf = new LinkedHashMap<>();
         Map<String, String> qualityAttributes = new LinkedHashMap<>();
         Set<String> duplicates = new LinkedHashSet<>();
         Set<String> outOfPlace = new LinkedHashSet<>();
@@ -221,7 +279,7 @@ final class ScenarioFileCheck {
                         }
                         texts.merge(currentId, scenario.group(2), (before, added) -> before + " " + added);
                         if (parents.size() == 2) {
-                            qualityAttributeOf.putIfAbsent(currentId, normalize(parents.peek().text()));
+                            placeOf.putIfAbsent(currentId, new Place(parents.peekLast().text().trim(), parents.peek().text().trim()));
                         } else {
                             outOfPlace.add(currentId);
                         }
@@ -276,7 +334,7 @@ final class ScenarioFileCheck {
             problems.add("These concrete scenarios leave \"Situation:\", \"Response:\" or \"Measure:\" empty: " + String.join(", ", withEmptyParts) + " (step 4).");
         }
 
-        return new ConcreteScenarios(List.copyOf(texts.keySet()), qualityAttributeOf, qualityAttributes, situationOf);
+        return new ConcreteScenarios(List.copyOf(texts.keySet()), placeOf, qualityAttributes, situationOf);
     }
 
     // C4
@@ -344,8 +402,8 @@ final class ScenarioFileCheck {
             }
 
             // "o" marks the column of the quality attribute the scenario belongs to, and that column alone. A row already reported for its cells is not looked at again.
-            String qualityAttribute = scenarios.qualityAttributeOf().get(id);
-            int own = qualityAttribute == null ? -1 : comparedColumns.indexOf(qualityAttribute);
+            Place place = scenarios.placeOf().get(id);
+            int own = place == null ? -1 : comparedColumns.indexOf(normalize(place.qualityAttribute()));
             if (considered && own >= 0 && values.size() == comparedColumns.size()
                     && IntStream.range(0, values.size()).anyMatch(column -> values.get(column).equalsIgnoreCase("o") != (column == own))) {
                 withMisplacedO.add(id);
@@ -514,10 +572,102 @@ final class ScenarioFileCheck {
         return SURROUNDING_MARKS.matcher(normalize(ASSUMED_MARK.matcher(text).replaceAll(""))).replaceAll("").trim();
     }
 
+    // C8: the perspective of each stakeholder under "# Perspectives", from which the evaluation reviews the stakeholder's scenarios: the questions the stakeholder asks of any architecture for each of its quality attributes. Returns the questions listed under a stakeholder.
+    private static List<PerspectiveQuestion> checkPerspectives(Section perspectives, ConcreteScenarios scenarios, List<String> problems) {
+        List<PerspectiveQuestion> questions = new ArrayList<>();
+        List<String> notQuestions = new ArrayList<>();
+        List<String> withoutStakeholder = new ArrayList<>();
+        if (perspectives != null) {
+            Integer topIndent = null;
+            String stakeholder = null;
+            PerspectiveQuestion current = null;
+            for (String line : perspectives.body()) {
+                Matcher item = LIST_ITEM.matcher(line);
+                if (item.matches()) {
+                    int indent = indentOf(item.group(1));
+                    if (topIndent == null) {
+                        topIndent = indent;
+                    }
+                    String text = item.group(2).trim();
+                    Matcher question = PERSPECTIVE_QUESTION.matcher(text);
+                    boolean isQuestion = question.matches();
+                    current = null;
+                    if (indent <= topIndent) {
+                        // A stakeholder, or a question at the top of the list, which is under no stakeholder
+                        stakeholder = isQuestion ? null : text;
+                        if (isQuestion) {
+                            withoutStakeholder.add(question.group(1).toUpperCase(Locale.ROOT));
+                        }
+                    } else if (!isQuestion) {
+                        notQuestions.add(text);
+                    } else if (stakeholder == null) {
+                        withoutStakeholder.add(question.group(1).toUpperCase(Locale.ROOT));
+                    } else {
+                        current = new PerspectiveQuestion(question.group(1).toUpperCase(Locale.ROOT), new Place(stakeholder, question.group(2).trim()), question.group(3));
+                        questions.add(current);
+                    }
+
+                } else if (line.isBlank()) {
+                    current = null;
+
+                } else if (current != null) {
+                    // A question written over several lines
+                    current.text.append(' ').append(line.trim());
+                }
+            }
+        }
+
+        if (!notQuestions.isEmpty()) {
+            problems.add("These items under \"# Perspectives\" are not questions in the form \"P-01 (<quality attribute>): <question>\": " + String.join(" / ", notQuestions) + " (step 6).");
+        }
+        if (!withoutStakeholder.isEmpty()) {
+            problems.add("These questions under \"# Perspectives\" are not listed under a stakeholder: " + String.join(", ", withoutStakeholder) + " (step 6).");
+        }
+        if (questions.isEmpty()) {
+            problems.add("The \"# Perspectives\" section is missing or holds no question such as \"P-01 (<quality attribute>): <question>\" under a stakeholder (step 6).");
+            return List.of();
+        }
+
+        // The stakeholders and the quality attributes that the concrete scenarios are listed under, each once
+        Map<String, Place> places = new LinkedHashMap<>();
+        scenarios.placeOf().values().forEach(place -> places.putIfAbsent(place.key(), place));
+
+        Set<String> ids = new LinkedHashSet<>();
+        Set<String> twice = new LinkedHashSet<>();
+        List<String> empty = new ArrayList<>();
+        for (PerspectiveQuestion question : questions) {
+            if (!ids.add(question.id)) {
+                twice.add(question.id);
+            }
+            if (isEmptyValue(question.text.toString())) {
+                empty.add(question.id);
+            }
+        }
+
+        List<String> withoutQuestion = new ArrayList<>();
+        places.forEach((key, place) -> {
+            if (questions.stream().noneMatch(question -> question.place.key().equals(key))) {
+                withoutQuestion.add(place.written());
+            }
+        });
+
+        if (!withoutQuestion.isEmpty()) {
+            problems.add("Under \"# Perspectives\", these quality attributes of these stakeholders have no question: " + String.join(", ", withoutQuestion) + " (step 6).");
+        }
+        if (!twice.isEmpty()) {
+            problems.add("These question IDs are used more than once under \"# Perspectives\": " + String.join(", ", twice) + " (step 6).");
+        }
+        if (!empty.isEmpty()) {
+            problems.add("These questions under \"# Perspectives\" are empty: " + String.join(", ", empty) + " (step 6).");
+        }
+
+        return questions;
+    }
+
     // C5
     private static void checkAbstractScenario(Section abstractScenario, List<String> ids, List<String> problems) {
         if (abstractScenario == null) {
-            problems.add("The \"# Abstract Scenario\" section is missing (step 6).");
+            problems.add("The \"# Abstract Scenario\" section is missing (step 7).");
             return;
         }
 
@@ -529,7 +679,7 @@ final class ScenarioFileCheck {
                 .map(part -> "\"## " + part + "\"")
                 .toList();
         if (!missingParts.isEmpty()) {
-            problems.add("The \"# Abstract Scenario\" section lacks these parts: " + String.join(", ", missingParts) + " (step 6).");
+            problems.add("The \"# Abstract Scenario\" section lacks these parts: " + String.join(", ", missingParts) + " (step 7).");
         }
 
         List<String> emptyParts = ABSTRACT_SCENARIO_TEXT_PARTS.stream()
@@ -540,7 +690,7 @@ final class ScenarioFileCheck {
                 .map(part -> "\"## " + part + "\"")
                 .toList();
         if (!emptyParts.isEmpty()) {
-            problems.add("These parts of the \"# Abstract Scenario\" section are empty: " + String.join(", ", emptyParts) + " (step 6).");
+            problems.add("These parts of the \"# Abstract Scenario\" section are empty: " + String.join(", ", emptyParts) + " (step 7).");
         }
 
         Section keyQualityAttributes = parts.get("key quality attributes");
@@ -556,11 +706,11 @@ final class ScenarioFileCheck {
         }
         List<String> notMentioned = ids.stream().filter(id -> !mentioned.contains(id)).toList();
         if (!notMentioned.isEmpty()) {
-            problems.add("These scenario IDs do not appear under \"## Key Quality Attributes\": " + String.join(", ", notMentioned) + " (step 6).");
+            problems.add("These scenario IDs do not appear under \"## Key Quality Attributes\": " + String.join(", ", notMentioned) + " (step 7).");
         }
     }
 
-    // C7: the entries under "# Architecture Decisions", which step 9 of the architecture scenario development has written while the architecture is edited. A file without the section lacks nothing.
+    // C7: the entries under "# Architecture Decisions", which step 10 of the architecture scenario development has written while the architecture is edited. A file without the section lacks nothing.
     private static void checkArchitectureDecisions(Section decisions, List<String> scenarioIds, List<String> problems) {
         if (decisions == null) {
             return;
@@ -634,19 +784,19 @@ final class ScenarioFileCheck {
         });
 
         if (!notDecisions.isEmpty()) {
-            problems.add("These items under \"# Architecture Decisions\" are not decisions in the form \"- D-01: <the decision> (S-01, S-02)\": " + String.join(" / ", notDecisions) + " (step 9).");
+            problems.add("These items under \"# Architecture Decisions\" are not decisions in the form \"- D-01: <the decision> (S-01, S-02)\": " + String.join(" / ", notDecisions) + " (step 10).");
         }
         if (!twice.isEmpty()) {
-            problems.add("These decision IDs are used more than once under \"# Architecture Decisions\": " + String.join(", ", twice) + " (step 9).");
+            problems.add("These decision IDs are used more than once under \"# Architecture Decisions\": " + String.join(", ", twice) + " (step 10).");
         }
         if (!withoutDecision.isEmpty()) {
-            problems.add("These entries under \"# Architecture Decisions\" do not say what was decided: " + String.join(", ", withoutDecision) + " (step 9).");
+            problems.add("These entries under \"# Architecture Decisions\" do not say what was decided: " + String.join(", ", withoutDecision) + " (step 10).");
         }
         if (!withoutGrounds.isEmpty()) {
-            problems.add("These decisions under \"# Architecture Decisions\" do not end with the IDs of the scenarios they serve in parentheses, or with \"(none)\": " + String.join(", ", withoutGrounds) + " (step 9).");
+            problems.add("These decisions under \"# Architecture Decisions\" do not end with the IDs of the scenarios they serve in parentheses, or with \"(none)\": " + String.join(", ", withoutGrounds) + " (step 10).");
         }
         if (!unknown.isEmpty()) {
-            problems.add("The decisions under \"# Architecture Decisions\" name these scenario IDs, which \"# Concrete Scenarios\" does not have: " + String.join(", ", unknown) + " (step 9).");
+            problems.add("The decisions under \"# Architecture Decisions\" name these scenario IDs, which \"# Concrete Scenarios\" does not have: " + String.join(", ", unknown) + " (step 10).");
         }
     }
 

@@ -79,7 +79,7 @@ public class CompositeStructureDiagramEditorTool extends AstahToolProvider {
             
             ToolSupport.toolDefinitionReturningDtoAndContents(
                 "create_port_prst",
-                "Create a new port presentation of the specified part (specified by presentation ID) or structured class (specified by presentation ID) at the specified point (specified by x and y coordinates) on the specified composite structure diagram (specified by ID), and return the newly created node presentation of the port along with the updated diagram image in low resolution.",
+                "Create a new port presentation of the specified port (specified by ID) on the specified part (specified by presentation ID) or structured class (specified by presentation ID) at the specified point (specified by x and y coordinates) on the specified composite structure diagram (specified by ID), and return the newly created node presentation of the port along with the updated diagram image in low resolution.",
                 this::createPortPresentation,
                 NewPortPresentationDTO.class,
                 NodePresentationDTO.class),

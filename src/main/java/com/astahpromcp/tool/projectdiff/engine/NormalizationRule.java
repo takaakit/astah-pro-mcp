@@ -2,6 +2,8 @@ package com.astahpromcp.tool.projectdiff.engine;
 
 import com.astahpromcp.tool.projectdiff.xmi.XmiIndex;
 
+import java.util.List;
+
 // A part that the XMI recreates with a new xmi.id every time a project is loaded, and how to tell which part on the other
 // side it is. Only parts confirmed to behave this way are listed, applied in this order.
 public enum NormalizationRule {
@@ -45,18 +47,21 @@ public enum NormalizationRule {
         }
     },
     
-    // The name label of a line of a mind map, in a file saved by an older Astah
+    // The name label of a line of a mind map, in a file saved without it
     MIND_MAP_EDGE_LABEL("mindMapEdgeLabel") {
         @Override
         boolean covers(XmiIndex index, XmiIndex.Element element) {
-            return element.tag().equals("JUDE:LabelPresentation")
-                    && element.ownerPath().equals("JUDE:PathPresentation.namePresentation")
-                    && parentTag(index, element).equals("JUDE:MMEdgePresentation");
+            return isNameLabelOfLine(index, element, "JUDE:MMEdgePresentation");
+        }
+    },
+    
+    // The name label of a line of an ER relationship or an ER subtype relationship, in a file saved without it
+    ER_RELATIONSHIP_NAME_LABEL("erRelationshipNameLabel") {
+        @Override
+        boolean covers(XmiIndex index, XmiIndex.Element element) {
+            return isNameLabelOfLine(index, element, "JUDE:ERRelationshipPresentation", "JUDE:ERSubtypeRelationshipPresentation");
         }
     };
-    
-    // 2: the rounding of coordinates and sizes tolerated, and a tagged value 'jude.diagram.updated_version' that only one side has left out.
-    public static final int VERSION = 2;
     
     private final String ruleName;
     
@@ -78,5 +83,11 @@ public enum NormalizationRule {
     
     private static String parentTag(XmiIndex index, XmiIndex.Element element) {
         return element.parent() < 0 ? "" : index.get(element.parent()).tag();
+    }
+    
+    private static boolean isNameLabelOfLine(XmiIndex index, XmiIndex.Element element, String... lineTags) {
+        return element.tag().equals("JUDE:LabelPresentation")
+                && element.ownerPath().equals("JUDE:PathPresentation.namePresentation")
+                && List.of(lineTags).contains(parentTag(index, element));
     }
 }

@@ -21,7 +21,7 @@ public record ScriptResultDTO(
     @JsonPropertyDescription("1-based line of the script error, or -1 when unknown")
     int errorLine,
     
-    @JsonPropertyDescription("1-based column of the script error, or -1 when unknown")
+    @JsonPropertyDescription("0-based column of the script error, or -1 when unknown")
     int errorColumn
 ) {
 }

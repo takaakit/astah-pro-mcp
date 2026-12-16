@@ -8,8 +8,8 @@ import static org.junit.jupiter.api.Assertions.*;
 
 public class EvaluationFileCheckTest {
 
-    // The scenarios of the complete scenario file of ScenarioFileCheckTest
-    static final List<String> IDS = List.of("S-01", "S-02");
+    // The scenarios of the complete scenario file of ScenarioFileCheckTest, each with its stakeholder and the questions of its perspective
+    static final List<ScenarioFileCheck.Scenario> SCENARIOS = ScenarioFileCheck.check(ScenarioFileCheckTest.COMPLETE).scenarios();
 
     // An evaluation results file that holds everything step 2 of the evaluation writes, for the complete scenario file
     static final String RESULTS = """
@@ -22,13 +22,22 @@ OK: 2 / NG: 0 / NOT-EVALUABLE: 0
 | S-02 | Developer | Modifiability | OK | |
 
 ## S-01
+- Perspective: Member
 - Elements: LendingDesk (1a2b-0123456789abcdef0123456789abcdef), LoanRecord (3c4d-0123456789abcdef0123456789abcdef)
 - Mapping: LendingDesk takes the request, and LoanRecord records the loan.
+- Answers:
+  - P-01: One step: LendingDesk (1a2b-0123456789abcdef0123456789abcdef) gives the due date once LoanRecord (3c4d-0123456789abcdef0123456789abcdef) holds the loan.
 
 ## S-02
+- Perspective: Developer
 - Elements: Notifier (5e6f-0123456789abcdef0123456789abcdef)
 - Mapping: Replacing the reminder channel changes Notifier alone.
+- Answers:
+  - P-02: Notifier (5e6f-0123456789abcdef0123456789abcdef) alone, and the change reaches no other part.
 """;
+
+    // The answer to the question of the member's perspective in S-01
+    private static final String P01_ANSWER = "  - P-01: One step: LendingDesk (1a2b-0123456789abcdef0123456789abcdef) gives the due date once LoanRecord (3c4d-0123456789abcdef0123456789abcdef) holds the loan.\n";
 
     // The improvement file of an evaluation that found nothing to improve
     static final String NO_IMPROVEMENT = """
@@ -55,7 +64,7 @@ No improvement.
 """;
 
     private static List<String> problemsOf(String results, String improvements, boolean handedOver) {
-        return EvaluationFileCheck.check(results, improvements, IDS, handedOver);
+        return EvaluationFileCheck.check(results, improvements, SCENARIOS, handedOver);
     }
 
     private static void assertOneProblem(List<String> problems, String expectedText) {
@@ -85,8 +94,11 @@ OK: 1 / NG: 0 / NOT-EVALUABLE: 0
 | S-01 | Member | Usability | OK | |
 
 ## S-01
+- Perspective: Member
 - Elements: LendingDesk (1a2b-0123456789abcdef0123456789abcdef)
 - Mapping: LendingDesk takes the request.
+- Answers:
+  - P-01: LendingDesk (1a2b-0123456789abcdef0123456789abcdef) takes the request in one step.
 """;
         assertOneProblem(problemsOf(withoutS02, null, false), "The table under \"# Evaluation Results\" has no row for these scenarios: S-02 (step 2 of the evaluation).");
 
@@ -129,7 +141,7 @@ OK: 1 / NG: 0 / NOT-EVALUABLE: 0
     @Test
     void check_ng_reportsAScenarioWithoutItsSectionElementsOrMapping() {
         String withoutSection = RESULTS.substring(0, RESULTS.indexOf("## S-02"));
-        assertOneProblem(problemsOf(withoutSection, null, false), "these scenarios have a row in the table but no section such as \"## S-02\" after it with their \"Elements\" and \"Mapping\": S-02 (step 2 of the evaluation).");
+        assertOneProblem(problemsOf(withoutSection, null, false), "these scenarios have a row in the table but no section such as \"## S-02\" after it with their \"Perspective\", \"Elements\", \"Mapping\" and \"Answers\": S-02 (step 2 of the evaluation).");
 
         String withoutIds = RESULTS.replace("- Elements: Notifier (5e6f-0123456789abcdef0123456789abcdef)", "- Elements: Notifier, as S-02 (S-02) needs");
         assertOneProblem(problemsOf(withoutIds, null, false), "\"Elements\" of these scenarios is missing or names no element with its ID in parentheses, such as \"Idle (44rp-...)\": S-02");
@@ -143,7 +155,8 @@ OK: 1 / NG: 0 / NOT-EVALUABLE: 0
         String notEvaluable = RESULTS
                 .replace("OK: 2 / NG: 0 / NOT-EVALUABLE: 0", "OK: 1 / NG: 0 / NOT-EVALUABLE: 1")
                 .replace("| S-02 | Developer | Modifiability | OK | |", "| S-02 | Developer | Modifiability | NOT-EVALUABLE | The architecture says nothing about how reminders are sent. |")
-                .replace("- Elements: Notifier (5e6f-0123456789abcdef0123456789abcdef)", "- Elements: None");
+                .replace("- Elements: Notifier (5e6f-0123456789abcdef0123456789abcdef)", "- Elements: None")
+                .replace("  - P-02: Notifier (5e6f-0123456789abcdef0123456789abcdef) alone, and the change reaches no other part.", "  - P-02: The model does not say how reminders are sent.");
 
         assertEquals(List.of(), problemsOf(notEvaluable, null, false));
     }
@@ -152,9 +165,13 @@ OK: 1 / NG: 0 / NOT-EVALUABLE: 0
     void check_ok_readsTheSectionsInTheFormsAnAgentWritesThem() {
         String written = RESULTS
                 .replace("## S-01\n", "## S-01: Borrowing at the counter\n")
+                .replace("- Perspective: Member", "- **Perspective**: Member")
                 .replace("- Elements: LendingDesk (1a2b-0123456789abcdef0123456789abcdef), LoanRecord (3c4d-0123456789abcdef0123456789abcdef)",
                         "- **Elements**:\n  - LendingDesk (1a2b-0123456789abcdef0123456789abcdef)\n  - LoanRecord (3c4d-0123456789abcdef0123456789abcdef)")
-                .replace("- Mapping: Replacing", "- **Mapping:** Replacing");
+                .replace("- Mapping: Replacing", "- **Mapping:** Replacing")
+                .replace("- Answers:\n  - P-01: One step: LendingDesk (1a2b-0123456789abcdef0123456789abcdef) gives the due date",
+                        "- **Answers**:\n    - **P-01**: One step:\n      LendingDesk (1a2b-0123456789abcdef0123456789abcdef) gives the due date")
+                .replace("  - P-02:", "  - `p-02`:");
 
         assertEquals(List.of(), problemsOf(written, null, false));
     }
@@ -172,7 +189,26 @@ OK: 2 / NG: 0 / NOT-EVALUABLE: 0
 | S-02 | Developer | Modifiability | OK | Notifier (5e6f-0123456789abcdef0123456789abcdef) | |
 """;
 
-        assertOneProblem(problemsOf(inTheTable, null, false), "no section such as \"## S-01\" after it with their \"Elements\" and \"Mapping\": S-01, S-02");
+        assertOneProblem(problemsOf(inTheTable, null, false), "no section such as \"## S-01\" after it with their \"Perspective\", \"Elements\", \"Mapping\" and \"Answers\": S-01, S-02");
+    }
+
+    @Test
+    void check_ng_reportsAReviewFromAnotherPerspective() {
+        assertOneProblem(problemsOf(RESULTS.replace("- Perspective: Member", "- Perspective: Architect"), null, false),
+                "\"Perspective\" of these scenarios is missing or is not the stakeholder the scenario is listed under in the scenario file, which is given in parentheses: review each scenario from the perspective of that stakeholder: S-01 (Member) (step 2 of the evaluation).");
+        assertOneProblem(problemsOf(RESULTS.replace("- Perspective: Developer\n", ""), null, false), "S-02 (Developer)");
+    }
+
+    @Test
+    void check_ng_reportsAQuestionOfThePerspectiveLeftUnansweredOrAnsweredWithoutGround() {
+        assertOneProblem(problemsOf(RESULTS.replace(P01_ANSWER, ""), null, false),
+                "\"Answers\" of these scenarios lacks an answer to the questions given in parentheses, which its stakeholder's perspective under \"# Perspectives\" asks for its quality attribute: S-01 (P-01) (step 2 of the evaluation).");
+        assertOneProblem(problemsOf(RESULTS.replace("  - P-02: Notifier (5e6f-0123456789abcdef0123456789abcdef) alone, and the change reaches no other part.\n", "  - P-02: ...\n"), null, false), ": S-02 (P-02) (step 2");
+        // An answer to a question of another stakeholder's perspective is no answer to the scenario's own
+        assertOneProblem(problemsOf(RESULTS.replace("  - P-01:", "  - P-02:"), null, false), ": S-01 (P-01) (step 2");
+
+        assertOneProblem(problemsOf(RESULTS.replace(P01_ANSWER, "  - P-01: One step, and the member sees the due date.\n"), null, false),
+                "the answers of these scenarios to the questions given in parentheses name no element as Name (ID): S-01 (P-01) (step 2 of the evaluation).");
     }
 
     @Test
@@ -184,8 +220,8 @@ OK: 2 / NG: 0 / NOT-EVALUABLE: 0
 |---|---|---|---|---|
 | S-02 | NG | Meant to be resolved by I-01 | OK | |
 """;
-        assertOneProblem(problemsOf(reEvaluation, IMPROVEMENT, true), "Under \"# Re-evaluation Results\", these scenarios have a row in the table but no section such as \"## S-02\" after it with their \"Elements\" and \"Mapping\": S-02 (step 5 of the evaluation).");
-        assertEquals(List.of(), problemsOf(reEvaluation + "\n## S-02\n- Elements: ReminderGateway (7a8b-0123456789abcdef0123456789abcdef)\n- Mapping: LendingDesk sends reminders through ReminderGateway.\n", IMPROVEMENT, true));
+        assertOneProblem(problemsOf(reEvaluation, IMPROVEMENT, true), "Under \"# Re-evaluation Results\", these scenarios have a row in the table but no section such as \"## S-02\" after it with their \"Perspective\", \"Elements\", \"Mapping\" and \"Answers\": S-02 (step 5 of the evaluation).");
+        assertEquals(List.of(), problemsOf(reEvaluation + "\n## S-02\n- Perspective: Developer\n- Elements: ReminderGateway (7a8b-0123456789abcdef0123456789abcdef)\n- Mapping: LendingDesk sends reminders through ReminderGateway.\n- Answers:\n  - P-02: ReminderGateway (7a8b-0123456789abcdef0123456789abcdef) alone.\n", IMPROVEMENT, true));
 
         String untouched = RESULTS + "\n# Changes After the Evaluation\n\n# Post-Editing Check Results\nNo scenario was touched.\n";
         assertEquals(List.of(), problemsOf(untouched, NO_IMPROVEMENT, true));

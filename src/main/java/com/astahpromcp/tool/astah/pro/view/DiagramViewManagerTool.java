@@ -231,11 +231,23 @@ public class DiagramViewManagerTool extends AstahToolProvider {
     
     private PresentationListDTO getSelectedPresentations(NoInputDTO param) throws Exception {
         List<PresentationDTO> presentationDTOs = new ArrayList<>();
-        for (IPresentation presentation : diagramViewManager.getSelectedPresentations()) {
+        for (IPresentation presentation : selectedPresentationsOnCurrentDiagram()) {
             presentationDTOs.add(PresentationDTOAssembler.toDTO(presentation));
         }
         
         return new PresentationListDTO(presentationDTOs);
+    }
+    
+    // The selected presentations on the current diagram, without the figures that selecting all adds for qualifiers
+    private List<IPresentation> selectedPresentationsOnCurrentDiagram() {
+        IDiagram currentDiagram = diagramViewManager.getCurrentDiagram();
+        if (currentDiagram == null) {
+            return List.of();
+        }
+        
+        return Arrays.stream(diagramViewManager.getSelectedPresentations())
+                .filter(presentation -> AstahProToolSupport.isOnDiagram(presentation, currentDiagram))
+                .toList();
     }
     
     private PresentationListDTO selectPresentations(IdListDTO param) throws Exception {
@@ -278,7 +290,7 @@ public class DiagramViewManagerTool extends AstahToolProvider {
         }
         
         List<PresentationDTO> presentationDTOs = new ArrayList<>();
-        for (IPresentation presentation : selectedPresentations) {
+        for (IPresentation presentation : selectedPresentationsOnCurrentDiagram()) {
             presentationDTOs.add(PresentationDTOAssembler.toDTO(presentation));
         }
         
@@ -293,7 +305,7 @@ public class DiagramViewManagerTool extends AstahToolProvider {
         }
         
         List<PresentationDTO> presentationDTOs = new ArrayList<>();
-        for (IPresentation presentation : diagramViewManager.getSelectedPresentations()) {
+        for (IPresentation presentation : selectedPresentationsOnCurrentDiagram()) {
             presentationDTOs.add(PresentationDTOAssembler.toDTO(presentation));
         }
         

@@ -21,7 +21,7 @@ public record McpToolScriptResultDTO(
     @JsonPropertyDescription("1-based line of the script error, or -1 when unknown")
     int errorLine,
     
-    @JsonPropertyDescription("1-based column of the script error, or -1 when unknown")
+    @JsonPropertyDescription("0-based column of the script error, or -1 when unknown")
     int errorColumn,
     
     @JsonPropertyDescription("1-based ordinal of the tool function call that failed, counting every call the run made, or -1 when the failure was not in one. Read it together with 'errorLine': the line says which call in the script failed, and this says which time it was called, which is what identifies the pass of a loop that a repeated call failed on.")

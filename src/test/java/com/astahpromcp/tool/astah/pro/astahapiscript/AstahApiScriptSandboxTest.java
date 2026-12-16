@@ -154,6 +154,14 @@ public class AstahApiScriptSandboxTest {
                         + " typeof quit, typeof Object.bindProperties, typeof eval('this').engine].join(',')"));
     }
     
+    // The same denials the mcp tool script engine makes, less the ones only it needs.
+    @Test
+    void execute_ng_locksEveryGlobalTheHardeningDenies() {
+        for (String name : AstahApiScriptSandbox.HARDENING.deniedGlobals()) {
+            assertEquals("undefined", value("typeof " + name), name + " is denied by the hardening but is defined here");
+        }
+    }
+    
     @Test
     void execute_ng_reflectsOnNoClass() {
         assertRefused("astah.getClass()");
@@ -199,6 +207,16 @@ public class AstahApiScriptSandboxTest {
             assertTrue(message.contains("'" + member + "' reaches files or the network"), message);
         }
         assertTrue(refusal("astah.easyMerge('" + path + "', true);").contains("'easyMerge' reaches files or the network"));
+    }
+    
+    @Test
+    void execute_ng_pointsASaveToTheToolFunctionsThatSave() {
+        // The member is refused where the script reads it, so the arguments never matter
+        for (String member : List.of("save", "saveAs")) {
+            String message = refusal("astah." + member + "();");
+            assertTrue(message.contains("'" + member + "' would save the project"), message);
+            assertTrue(message.contains("'save_proj'"), message);
+        }
     }
     
     @Test

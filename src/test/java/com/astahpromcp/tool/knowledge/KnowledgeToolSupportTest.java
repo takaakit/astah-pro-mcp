@@ -1,15 +1,25 @@
 package com.astahpromcp.tool.knowledge;
 
+import com.astahpromcp.info.McpServerInfo;
+import com.astahpromcp.tool.knowledge.document.DocumentSource;
 import com.astahpromcp.tool.knowledge.outputdto.DocumentDTO;
+import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.mockito.ArgumentCaptor;
 
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.net.http.HttpTimeoutException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -66,11 +76,11 @@ public class KnowledgeToolSupportTest {
                 "a".repeat(chunkSize - cap - 1) + EMOJI + "b".repeat(cap - 1) + "c")) {
             KnowledgeToolSupport.ContentCache contentCache = new KnowledgeToolSupport.ContentCache();
             
-            DocumentDTO result = KnowledgeToolSupport.chunkAndCache(text, contentCache);
+            DocumentDTO result = KnowledgeToolSupport.chunkAndCache(ConvertedDocument.textOnly(text), contentCache);
             
             assertEquals(2, result.totalChunks());
             for (int i = 0; i < result.totalChunks(); i++) {
-                String chunk = contentCache.chunkAt(i);
+                String chunk = contentCache.chunk(i).text();
                 assertTrue(StandardCharsets.UTF_8.newEncoder().canEncode(chunk), "chunk " + i + " holds half of a surrogate pair");
                 assertTrue(text.contains(chunk), "chunk " + i + " should be a continuous part of the document");
                 assertTrue(chunk.length() <= KnowledgeToolSupport.MAX_CHUNK_CHARS, "chunk " + i + " is over the budget");
@@ -151,6 +161,68 @@ public class KnowledgeToolSupportTest {
     }
     
     @Test
+    void sectionOf_ok_keepsTheLinesFromTheFirstHeadingUpToTheNext() throws Exception {
+        String markdown = "# 1 Introduction\n\nIntroduction text.\n\n"
+                + "# 2 Design\n\nDesign text.\n\n## 2.1 Structure\n\nStructure text.\n\n"
+                + "# 3 Implementation\n\nImplementation text.\n";
+        
+        String section = KnowledgeToolSupport.sectionOf(markdown, new DocumentSource.Section("2 Design", "3 Implementation"), "guide.pdf");
+        
+        assertEquals("# 2 Design\n\nDesign text.\n\n## 2.1 Structure\n\nStructure text.\n", section);
+    }
+    
+    @Test
+    void sectionOf_ok_findsAHeadingOfAnyLevelButNotTheSameTextOutsideAHeading() throws Exception {
+        // The table of contents names both headings too, but not as headings
+        String markdown = "Contents\n\n2 Design\n\n3 Implementation\n\n"
+                + "### 2 Design ###\n\nDesign text.\n\n"
+                + "## 3 Implementation\n\nImplementation text.\n";
+        
+        String section = KnowledgeToolSupport.sectionOf(markdown, new DocumentSource.Section("2 Design", "3 Implementation"), "guide.pdf");
+        
+        assertEquals("### 2 Design ###\n\nDesign text.\n", section);
+    }
+    
+    @Test
+    void sectionOf_ng_failsWhenEitherHeadingIsMissing() {
+        DocumentSource.Section section = new DocumentSource.Section("2 Design", "3 Implementation");
+        
+        IOException noFirst = assertThrows(IOException.class,
+                () -> KnowledgeToolSupport.sectionOf("# 3 Implementation\n\nText.\n", section, "guide.pdf"));
+        IOException noNext = assertThrows(IOException.class,
+                () -> KnowledgeToolSupport.sectionOf("# 2 Design\n\nText.\n", section, "guide.pdf"));
+        
+        assertTrue(noFirst.getMessage().contains("'2 Design'"), "The failure should name the missing heading");
+        assertTrue(noNext.getMessage().contains("'3 Implementation'"), "The failure should name the missing heading");
+    }
+    
+    @Test
+    void replaceImageLinksWithMarkers_ok_numbersTheImagesInTheOrderTheTextShowsThem(@TempDir Path conversionDirectory) throws Exception {
+        Files.createDirectories(conversionDirectory.resolve("guide_images"));
+        Files.write(conversionDirectory.resolve("guide_images/imageFile7.png"), new byte[] {7});
+        Files.write(conversionDirectory.resolve("guide_images/imageFile8.png"), new byte[] {8});
+        String markdown = "Text.\n\n![](<guide_images/imageFile7.png>)\n\nMore text.\n\n![](guide_images/imageFile8.png)\n";
+        
+        ConvertedDocument marked = KnowledgeToolSupport.replaceImageLinksWithMarkers(markdown, conversionDirectory);
+        
+        assertEquals("Text.\n\n[Image 1]\n\nMore text.\n\n[Image 2]\n", marked.markdown());
+        assertEquals(2, marked.images().size());
+        assertArrayEquals(new byte[] {7}, marked.images().get(0), "The first image the text shows should be image 1");
+        assertArrayEquals(new byte[] {8}, marked.images().get(1), "The second image the text shows should be image 2");
+    }
+    
+    @Test
+    void replaceImageLinksWithMarkers_ng_rejectsALinkToAFileTheConversionDidNotWrite(@TempDir Path directory) throws Exception {
+        Path conversionDirectory = Files.createDirectories(directory.resolve("conversion"));
+        Files.write(directory.resolve("outside.png"), new byte[] {1});
+        
+        assertThrows(IOException.class, () -> KnowledgeToolSupport.replaceImageLinksWithMarkers("![](<../outside.png>)", conversionDirectory),
+                "A link out of the conversion directory must not be read");
+        assertThrows(IOException.class, () -> KnowledgeToolSupport.replaceImageLinksWithMarkers("![](<guide_images/missing.png>)", conversionDirectory),
+                "A marker must not be left without its image");
+    }
+    
+    @Test
     void splitTextWithOverlap_ok_returnsSingleChunkUnchangedWhenTextFitsInOneChunk() {
         String text = "line1\nline2\nline3";
         
@@ -227,11 +299,11 @@ public class KnowledgeToolSupportTest {
     void chunkAndCache_ok_keepsEveryChunkWithinTheResponseBudget() {
         KnowledgeToolSupport.ContentCache contentCache = new KnowledgeToolSupport.ContentCache();
         
-        DocumentDTO result = KnowledgeToolSupport.chunkAndCache("a".repeat(300000), contentCache);
+        DocumentDTO result = KnowledgeToolSupport.chunkAndCache(ConvertedDocument.textOnly("a".repeat(300000)), contentCache);
         
         assertTrue(result.totalChunks() > 1, "the document has to be large enough to split");
         for (int i = 0; i < result.totalChunks(); i++) {
-            int length = contentCache.chunkAt(i).length();
+            int length = contentCache.chunk(i).text().length();
             assertTrue(length <= KnowledgeToolSupport.MAX_CHUNK_CHARS,
                     "chunk " + i + " is " + length + " characters, over the " + KnowledgeToolSupport.MAX_CHUNK_CHARS + " budget");
         }
@@ -254,47 +326,73 @@ public class KnowledgeToolSupportTest {
     @Test
     void chunkAndCache_ok_splitsTextAndReplacesContentCache() {
         KnowledgeToolSupport.ContentCache contentCache = new KnowledgeToolSupport.ContentCache();
-        KnowledgeToolSupport.chunkAndCache("stale chunk", contentCache);
+        KnowledgeToolSupport.chunkAndCache(ConvertedDocument.textOnly("stale chunk"), contentCache);
         String text = "a".repeat(60000); // Larger than the default chunk size, so it splits into two chunks
         
-        DocumentDTO result = KnowledgeToolSupport.chunkAndCache(text, contentCache);
+        DocumentDTO result = KnowledgeToolSupport.chunkAndCache(ConvertedDocument.textOnly(text), contentCache);
         
-        DocumentDTO cached = contentCache.describe();
+        KnowledgeToolSupport.Chunk cached = contentCache.chunk(0);
         assertEquals(2, cached.totalChunks(), "Stale content should be replaced by the new chunks");
         assertEquals(cached.totalChunks(), result.totalChunks());
-        assertEquals(cached.firstChunk(), result.firstChunk());
+        assertEquals(cached.text(), result.firstChunk());
     }
     
     @Test
     void chunkAndCache_ok_storesASingleEmptyChunkForEmptyText() {
         KnowledgeToolSupport.ContentCache contentCache = new KnowledgeToolSupport.ContentCache();
         
-        DocumentDTO result = KnowledgeToolSupport.chunkAndCache("", contentCache);
+        DocumentDTO result = KnowledgeToolSupport.chunkAndCache(ConvertedDocument.textOnly(""), contentCache);
         
         assertEquals(1, result.totalChunks());
         assertEquals("", result.firstChunk());
-        assertEquals("", contentCache.chunkAt(0));
+        assertEquals("", contentCache.chunk(0).text());
     }
     
     @Test
-    void contentCache_ok_describesNothingBeforeAnythingIsLoaded() {
+    void contentCache_ok_returnsNoChunkBeforeAnythingIsLoaded() {
         KnowledgeToolSupport.ContentCache contentCache = new KnowledgeToolSupport.ContentCache();
         
         assertFalse(contentCache.isLoaded());
-        assertNull(contentCache.describe());
-        assertThrows(IllegalStateException.class, () -> contentCache.chunkAt(0));
+        assertThrows(IllegalStateException.class, () -> contentCache.chunk(0));
     }
     
     @Test
     void contentCache_ng_rejectsAChunkIndexOutsideTheDocument() {
         KnowledgeToolSupport.ContentCache contentCache = new KnowledgeToolSupport.ContentCache();
-        KnowledgeToolSupport.chunkAndCache("only one chunk", contentCache);
+        KnowledgeToolSupport.chunkAndCache(ConvertedDocument.textOnly("only one chunk"), contentCache);
         
-        assertThrows(IllegalArgumentException.class, () -> contentCache.chunkAt(-1));
-        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class, () -> contentCache.chunkAt(1));
+        assertThrows(IllegalArgumentException.class, () -> contentCache.chunk(-1));
+        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class, () -> contentCache.chunk(1));
         
         // The message tells the valid range, so that the caller can correct the index
         assertTrue(exception.getMessage().contains("totalChunks=1"), exception.getMessage());
+    }
+    
+    @Test
+    void contentCache_ok_returnsTheImagesAChunkMarksEvenWhereAChunkBoundaryCutsAMarker() {
+        int chunkSize = KnowledgeToolSupport.MAX_CHUNK_CHARS - KnowledgeToolSupport.CHUNK_OVERLAP_MAX_CHARS;
+        // The first chunk ends in the middle of the marker of image 2, which the overlap prefix of the second chunk makes whole again
+        String text = "[Image 1] " + "a".repeat(chunkSize - "[Image 1] ".length() - "[Ima".length()) + "[Image 2] and [Image 3] and [Image 2]";
+        KnowledgeToolSupport.ContentCache contentCache = new KnowledgeToolSupport.ContentCache();
+        
+        DocumentDTO result = KnowledgeToolSupport.chunkAndCache(new ConvertedDocument(text, List.of(new byte[] {1}, new byte[] {2}, new byte[] {3})), contentCache);
+        
+        assertEquals(2, result.totalChunks());
+        assertEquals(List.of(1), contentCache.chunk(0).images().stream().map(KnowledgeToolSupport.DocumentImage::number).toList());
+        assertEquals(List.of(2, 3), contentCache.chunk(1).images().stream().map(KnowledgeToolSupport.DocumentImage::number).toList(),
+                "Each image should be returned once, in the order the chunk first shows its marker");
+        assertArrayEquals(new byte[] {2}, contentCache.chunk(1).images().get(0).png());
+    }
+    
+    @Test
+    void contentCache_ok_returnsNoImageForAMarkerWithoutOne() {
+        KnowledgeToolSupport.ContentCache withImages = new KnowledgeToolSupport.ContentCache();
+        KnowledgeToolSupport.chunkAndCache(new ConvertedDocument("[Image 0] [Image 1] [Image 2]", List.of(new byte[] {1})), withImages);
+        KnowledgeToolSupport.ContentCache textOnly = new KnowledgeToolSupport.ContentCache();
+        KnowledgeToolSupport.chunkAndCache(ConvertedDocument.textOnly("[Image 1] written as text"), textOnly);
+        
+        assertEquals(List.of(1), withImages.chunk(0).images().stream().map(KnowledgeToolSupport.DocumentImage::number).toList());
+        assertEquals(List.of(), textOnly.chunk(0).images(), "A document without images has no image to return");
     }
     
     // The two profiles share one provider instance and these tools take no Astah lock, so a reload has to be
@@ -302,7 +400,7 @@ public class KnowledgeToolSupportTest {
     @Test
     void contentCache_ok_staysReadableWhileAnotherThreadReloadsIt() throws Exception {
         KnowledgeToolSupport.ContentCache contentCache = new KnowledgeToolSupport.ContentCache();
-        KnowledgeToolSupport.chunkAndCache("a".repeat(60000), contentCache);
+        KnowledgeToolSupport.chunkAndCache(ConvertedDocument.textOnly("a".repeat(60000)), contentCache);
         
         AtomicBoolean running = new AtomicBoolean(true);
         AtomicReference<Throwable> failure = new AtomicReference<>();
@@ -311,12 +409,12 @@ public class KnowledgeToolSupportTest {
             while (running.get()) {
                 try {
                     // Each call reads one snapshot. Two calls may land on different reloads, so what has to hold is that neither ever sees the cache empty or half-filled, which is what clearing and refilling a shared list would expose.
-                    DocumentDTO seen = contentCache.describe();
-                    assertNotNull(seen, "the cache must never be observed empty once it has been loaded");
-                    assertFalse(seen.firstChunk().isEmpty(), "a chunk must never be observed half-written");
-                    assertEquals(1, seen.firstChunk().chars().distinct().count(),
+                    // chunk throws when it finds the cache empty, so the cache must never be observed empty once it has been loaded
+                    KnowledgeToolSupport.Chunk seen = contentCache.chunk(0);
+                    assertFalse(seen.text().isEmpty(), "a chunk must never be observed half-written");
+                    assertEquals(1, seen.text().chars().distinct().count(),
                             "the first chunk must come from a single reload, not a mix of two");
-                    assertFalse(contentCache.chunkAt(0).isEmpty());
+                    assertFalse(contentCache.chunk(0).text().isEmpty());
                 } catch (Throwable t) {
                     failure.compareAndSet(null, t);
                     return;
@@ -326,8 +424,8 @@ public class KnowledgeToolSupportTest {
         reader.start();
         
         for (int i = 0; i < 200; i++) {
-            KnowledgeToolSupport.chunkAndCache("b".repeat(60000), contentCache);
-            KnowledgeToolSupport.chunkAndCache("c".repeat(120000), contentCache);
+            KnowledgeToolSupport.chunkAndCache(ConvertedDocument.textOnly("b".repeat(60000)), contentCache);
+            KnowledgeToolSupport.chunkAndCache(ConvertedDocument.textOnly("c".repeat(120000)), contentCache);
         }
         running.set(false);
         reader.join(10_000);
@@ -394,5 +492,58 @@ public class KnowledgeToolSupportTest {
         
         assertThrows(IOException.class, () -> KnowledgeToolSupport.fetchAllOrFail(httpClient, List.of(" "), "test guide"),
                 "An empty URL list must not be loaded as an empty document");
+    }
+    
+    @Test
+    void chunkAndCache_ok_putsTheNoticeInFrontOfEveryChunkWithinTheBudget() {
+        String notice = ConvertedDocument.notice("Excerpt of https://example.com/spec.pdf", "n".repeat(8000));
+        String text = "line of the specification\n".repeat(10000);
+        KnowledgeToolSupport.ContentCache contentCache = new KnowledgeToolSupport.ContentCache();
+        
+        DocumentDTO result = KnowledgeToolSupport.chunkAndCache(new ConvertedDocument(text, List.of(), notice), contentCache);
+        
+        assertTrue(result.totalChunks() > 1, "The text should need more than one chunk");
+        for (int i = 0; i < result.totalChunks(); i++) {
+            String chunk = contentCache.chunk(i).text();
+            assertTrue(chunk.startsWith(notice + "\n\n"), "chunk " + i + " does not start with the notice");
+            assertTrue(chunk.length() <= KnowledgeToolSupport.MAX_CHUNK_CHARS, "chunk " + i + " is " + chunk.length() + " characters, over the budget");
+            assertTrue(chunk.length() > notice.length() + 2, "chunk " + i + " holds nothing but the notice");
+        }
+    }
+    
+    @Test
+    void chunkAndCache_ng_rejectsANoticeThatWouldTakeUpTooMuchOfEachChunk() {
+        String notice = ConvertedDocument.notice("Excerpt", "n".repeat(KnowledgeToolSupport.MAX_NOTICE_CHARS));
+        
+        assertThrows(IllegalArgumentException.class,
+                () -> KnowledgeToolSupport.chunkAndCache(new ConvertedDocument("text", List.of(), notice), new KnowledgeToolSupport.ContentCache()));
+    }
+    
+    @Test
+    void openUrlStream_ok_namesThisServerAsTheUserAgent() throws Exception {
+        // www.omg.org answers Java's default User-Agent with HTTP 403, so the PDF download must name this server instead
+        AtomicReference<String> userAgent = new AtomicReference<>();
+        byte[] body = "%PDF-".getBytes(StandardCharsets.ISO_8859_1);
+        HttpServer server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
+        server.createContext("/spec.pdf", exchange -> {
+            userAgent.set(exchange.getRequestHeaders().getFirst("User-Agent"));
+            exchange.sendResponseHeaders(200, body.length);
+            try (OutputStream out = exchange.getResponseBody()) {
+                out.write(body);
+            }
+        });
+        server.start();
+        try {
+            String url = "http://" + InetAddress.getLoopbackAddress().getHostAddress() + ":" + server.getAddress().getPort() + "/spec.pdf";
+            
+            try (InputStream in = KnowledgeToolSupport.openUrlStream(url)) {
+                assertArrayEquals(body, in.readAllBytes());
+            }
+            
+            assertEquals(McpServerInfo.userAgent(), userAgent.get());
+        
+        } finally {
+            server.stop(0);
+        }
     }
 }

@@ -9,7 +9,7 @@ public record NewObjectNodeDTO(
     @JsonPropertyDescription("Base class identifier")
     String baseClassId,
     
-    @JsonPropertyDescription("New object node name. An empty string is not allowed as a node name.")
+    @JsonPropertyDescription("New object node name. Set this to an empty string when the object node has no name.")
     String newObjectNodeName,
     
     @JsonPropertyDescription("Location X coordinate")

@@ -93,7 +93,7 @@ public class ArchitectureScenarioTool implements ToolProvider {
             return new ArchitectureScenariosDTO(
                     false,
                     "",
-                    List.of("No scenario file exists at " + scenarioFilePath + ". Either no scenarios have been developed, or they were written to another path, or they were set aside, or they were lost because the working directory is emptied, and its path changes, whenever Astah or this MCP server restarts."),
+                    List.of("No scenario file exists at " + scenarioFilePath + ". Either no scenarios have been developed, or they were written to another path, or they were set aside, or they were lost because the working directory is deleted when Astah exits (a new one, at a different path, is made when Astah starts again)."),
                     List.of(),
                     -1,
                     scenarioFilePath,
@@ -123,7 +123,7 @@ public class ArchitectureScenarioTool implements ToolProvider {
         } else if (results == null && improvements == null) {
             evaluationProblems = List.of();
         } else {
-            evaluationProblems = EvaluationFileCheck.check(results, improvements, check.scenarioIds(), files.evaluationHandedOver());
+            evaluationProblems = EvaluationFileCheck.check(results, improvements, check.scenarios(), files.evaluationHandedOver());
         }
 
         return new ArchitectureScenariosDTO(

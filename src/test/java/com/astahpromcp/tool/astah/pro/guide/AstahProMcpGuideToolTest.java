@@ -46,24 +46,6 @@ public class AstahProMcpGuideToolTest {
     }
     
     @Test
-    void getGuide_ok() throws Exception {
-        // Create input DTO
-        NoInputDTO inputDTO = new NoInputDTO();
-        
-        // ----------------------------------------
-        // Call getGuide()
-        // ----------------------------------------
-        GuideDTO outputDTO = TestSupport.instance().invokeToolMethodReturningDto(
-            getGuide,
-            tool,
-            inputDTO,
-            GuideDTO.class);
-        
-        // Check output DTO
-        assertNotNull(outputDTO);
-    }
-    
-    @Test
     void getGuide_ok_tellsWhenToReadEveryReferenceDocument() throws Exception {
         // Create input DTO
         NoInputDTO inputDTO = new NoInputDTO();
@@ -87,5 +69,27 @@ public class AstahProMcpGuideToolTest {
             assertTrue(outputDTO.contents().contains(type.usage()),
                 "the guide does not tell when to read " + type.value());
         }
+    }
+    
+    @Test
+    void getGuide_ok_listsThePrimitiveTypesWithLineFeedsAlone() throws Exception {
+        // Create input DTO
+        NoInputDTO inputDTO = new NoInputDTO();
+        
+        // ----------------------------------------
+        // Call getGuide()
+        // ----------------------------------------
+        GuideDTO outputDTO = TestSupport.instance().invokeToolMethodReturningDto(
+            getGuide,
+            tool,
+            inputDTO,
+            GuideDTO.class);
+        
+        // Check output DTO
+        String contents = outputDTO.contents();
+
+        // The list of primitive types is joined by LF on Windows as well, like the rest of the guide
+        assertFalse(contents.contains("\r"), "the guide contains a carriage return");
+        assertTrue(contents.contains("boolean\nbyte\n"), "the primitive types are not listed one per line");
     }
 }

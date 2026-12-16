@@ -6,7 +6,7 @@ public record RuleCountDTO(
     @JsonPropertyDescription("Rule name")
     String rule,
     
-    @JsonPropertyDescription("Number of pairs the rule matched")
+    @JsonPropertyDescription("Number of parts the rule matched or left out")
     int count
 ) {
 }

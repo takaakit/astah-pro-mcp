@@ -14,6 +14,7 @@ import com.astahpromcp.tool.astah.pro.presentation.outputdto.assembler.NodePrese
 import com.astahpromcp.tool.astah.pro.presentation.outputdto.assembler.LinkPresentationDTOAssembler;
 import com.astahpromcp.tool.astah.pro.TransactionSupport;
 import com.change_vision.jude.api.inf.editor.StateMachineDiagramEditor;
+import com.change_vision.jude.api.inf.exception.InvalidEditingException;
 import com.change_vision.jude.api.inf.model.*;
 import com.change_vision.jude.api.inf.presentation.ILinkPresentation;
 import com.change_vision.jude.api.inf.presentation.INodePresentation;
@@ -126,14 +127,14 @@ public class StateMachineDiagramEditorTool extends AstahToolProvider {
             
             ToolSupport.toolDefinitionReturningDtoAndContents(
                 "create_state",
-                "Create a new state at the specified point (specified by x and y coordinates) in the parent node presentation (specified by ID) on the specified state machine diagram (specified by ID), and return the newly created node presentation of the state along with the updated diagram image in low resolution. If there is no parent state (i.e., when rendering at the top level), set the parent state ID to an empty string.",
+                "Create a new state at the specified point (specified by x and y coordinates) in the parent node presentation (specified by ID) on the specified state machine diagram (specified by ID), and return the newly created node presentation of the state along with the updated diagram image in low resolution. If there is no parent node presentation (i.e., when rendering at the top level), set the parent node presentation ID to an empty string.",
                 this::createState,
                 NewStateDTO.class,
                 NodePresentationDTO.class),
             
             ToolSupport.toolDefinitionReturningDto(
                 "create_state_machine_dgm",
-                "Create a new state machine diagram under the specified package (specified by ID), and return the newly created model element of the state machine diagram.",
+                "Create a new state machine diagram under the specified package, class or operation (specified by ID), and return the newly created model element of the state machine diagram.",
                 this::createStateMachineDiagram,
                 NewStateMachineDiagramDTO.class,
                 DiagramDTO.class),
@@ -147,7 +148,7 @@ public class StateMachineDiagramEditorTool extends AstahToolProvider {
             
             ToolSupport.toolDefinitionReturningDtoAndContents(
                 "create_transition",
-                "Create a new transition between the specified source state (specified by presentation ID) and the specified target state (specified by presentation ID) on the specified state machine diagram (specified by ID), and return the newly created link presentation of the transition along with the updated diagram image in low resolution.",
+                "Create a new transition between the specified source state or pseudostate (specified by presentation ID) and the specified target state or pseudostate (specified by presentation ID) on the specified state machine diagram (specified by ID), and return the newly created link presentation of the transition along with the updated diagram image in low resolution.",
                 this::createTransition,
                 NewTransitionDTO.class,
                 LinkPresentationDTO.class)
@@ -493,11 +494,22 @@ public class StateMachineDiagramEditorTool extends AstahToolProvider {
     private DiagramDTO createStateMachineDiagram(NewStateMachineDiagramDTO param) throws Exception {
         INamedElement astahParentNamedElement = astahProToolSupport.getNamedElement(param.parentNamedElementId());
         
-        IStateMachineDiagram astahStateMachineDiagram = txnAstah.call(() -> {
-            return stateMachineDiagramEditor.createStatemachineDiagram(
-                astahParentNamedElement,
-                param.newStateMachineDiagramName());
-        });
+        IStateMachineDiagram astahStateMachineDiagram;
+        try {
+            astahStateMachineDiagram = txnAstah.call(() -> {
+                return stateMachineDiagramEditor.createStatemachineDiagram(
+                    astahParentNamedElement,
+                    param.newStateMachineDiagramName());
+            });
+        } catch (InvalidEditingException e) {
+            // Astah decides which owners it takes, so it is asked first, and only its refusal is explained
+            if (!InvalidEditingException.INVALID_OWNER_KEY.equals(e.getKey())) {
+                throw e;
+            }
+            throw new IllegalArgumentException(String.format(
+                "Failed to create a state machine diagram under '%s' (ID: %s): a state machine diagram is owned by a package, a class or an operation.",
+                astahParentNamedElement.getName(), astahParentNamedElement.getId()), e);
+        }
         
         return DiagramDTOAssembler.toDTO(astahStateMachineDiagram);
     }

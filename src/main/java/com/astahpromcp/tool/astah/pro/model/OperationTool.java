@@ -74,7 +74,7 @@ public class OperationTool extends AstahToolProvider {
             
             ToolSupport.toolDefinitionReturningDto(
                 "set_return_type_expression_of_ope",
-                "Set the return type expression (specified by string) of the specified operation (specified by ID), and return the model element of the operation after it is set. Use this tool function to set a primitive type for an operation only when you want to set a Java or C++ primitive type. If it is not a primitive type, obtain or create the type and then set it to the operation return type. For example, 'int' and 'string' are primitive types, whereas 'Integer', 'String' and 'List<int>' require creating a type with that exact name before they can be used.",
+                "Set the return type expression (specified by string) of the specified operation (specified by ID), and return the model element of the operation after it is set. If it is not a primitive type, obtain or create the type and then set it to the operation return type. For example, 'int' and 'string' are primitive types, whereas 'Integer', 'String' and 'List<int>' require creating a type with that exact name before they can be used.",
                 this::setReturnTypeExpression,
                 OperationWithReturnTypeExpressionDTO.class,
                 OperationDTO.class),

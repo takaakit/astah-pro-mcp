@@ -12,6 +12,7 @@ import com.astahpromcp.tool.astah.pro.presentation.outputdto.NodePresentationDTO
 import com.change_vision.jude.api.inf.AstahAPI;
 import com.change_vision.jude.api.inf.editor.BasicModelEditor;
 import com.change_vision.jude.api.inf.editor.ClassDiagramEditor;
+import com.change_vision.jude.api.inf.editor.StateMachineDiagramEditor;
 import com.change_vision.jude.api.inf.editor.UseCaseModelEditor;
 import com.change_vision.jude.api.inf.model.*;
 import com.change_vision.jude.api.inf.presentation.INodePresentation;
@@ -21,6 +22,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import java.awt.geom.Point2D;
 import java.lang.reflect.Method;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -187,6 +189,38 @@ public class StructureDiagramEditorToolTest {
     }
     
     @Test
+    void createNodePresentation_ng_unsupportedDiagram() throws Exception {
+        // Get class
+        IClass clazz = (IClass) TestSupport.instance().getNamedElementByClassAndName(
+            IClass.class,
+            "Foo");
+        
+        // Create state machine diagram
+        StateMachineDiagramEditor stateMachineDiagramEditor = projectAccessor.getDiagramEditorFactory().getStateMachineDiagramEditor();
+        IStateMachineDiagram stateMachineDiagram = new TransactionSupport(projectAccessor.getTransactionManager()).call(() -> stateMachineDiagramEditor.createStatemachineDiagram(projectAccessor.getProject(), "Unsupported Diagram"));
+        
+        int presentationCountBefore = stateMachineDiagram.getPresentations().length;
+        
+        // ----------------------------------------
+        // Call createNodePresentation()
+        // ----------------------------------------
+        Exception exception = assertThrows(Exception.class, () -> {
+            TestSupport.instance().invokeToolMethodReturningDtoAndContents(
+                createNodePresentation,
+                tool,
+                new NewNodePresentationDTO(stateMachineDiagram.getId(), clazz.getId(), 10, 20),
+                NodePresentationDTO.class);
+        });
+        
+        // Check exception
+        assertInstanceOf(IllegalArgumentException.class, exception.getCause());
+        assertTrue(exception.getCause().getMessage().contains("The target diagram 'Unsupported Diagram' (ID: " + stateMachineDiagram.getId() + ", type: StateMachineDiagram) is not supported."), exception.getCause().getMessage());
+        
+        // Check that nothing was drawn on the diagram
+        assertEquals(presentationCountBefore, stateMachineDiagram.getPresentations().length);
+    }
+    
+    @Test
     void createLinkPresentation_ok_1() throws Exception {
         // Get class diagram
         IClassDiagram classDiagram = (IClassDiagram) TestSupport.instance().getNamedElementByClassAndName(
@@ -321,6 +355,43 @@ public class StructureDiagramEditorToolTest {
     }
     
     @Test
+    void createLinkPresentation_ng_unsupportedDiagram() throws Exception {
+        // Get association
+        IClass classBarModel = (IClass) TestSupport.instance().getNamedElementByClassAndName(
+            IClass.class,
+            "Bar");
+        IAssociation association = classBarModel.getAttributes()[0].getAssociation();
+        
+        // Create state machine diagram with two states
+        TransactionSupport transactionSupport = new TransactionSupport(projectAccessor.getTransactionManager());
+        StateMachineDiagramEditor stateMachineDiagramEditor = projectAccessor.getDiagramEditorFactory().getStateMachineDiagramEditor();
+        IStateMachineDiagram stateMachineDiagram = transactionSupport.call(() -> stateMachineDiagramEditor.createStatemachineDiagram(projectAccessor.getProject(), "Unsupported Diagram"));
+        stateMachineDiagramEditor.setDiagram(stateMachineDiagram);
+        INodePresentation state0 = transactionSupport.call(() -> stateMachineDiagramEditor.createState("State0", null, new Point2D.Double(0, 0)));
+        INodePresentation state1 = transactionSupport.call(() -> stateMachineDiagramEditor.createState("State1", null, new Point2D.Double(300, 0)));
+        
+        int presentationCountBefore = stateMachineDiagram.getPresentations().length;
+        
+        // ----------------------------------------
+        // Call createLinkPresentation()
+        // ----------------------------------------
+        Exception exception = assertThrows(Exception.class, () -> {
+            TestSupport.instance().invokeToolMethodReturningDtoAndContents(
+                createLinkPresentation,
+                tool,
+                new NewLinkPresentationDTO(stateMachineDiagram.getId(), association.getId(), state0.getID(), state1.getID()),
+                LinkPresentationDTO.class);
+        });
+        
+        // Check exception
+        assertInstanceOf(IllegalArgumentException.class, exception.getCause());
+        assertTrue(exception.getCause().getMessage().contains("The target diagram 'Unsupported Diagram' (ID: " + stateMachineDiagram.getId() + ", type: StateMachineDiagram) is not supported."), exception.getCause().getMessage());
+        
+        // Check that nothing was drawn on the diagram
+        assertEquals(presentationCountBefore, stateMachineDiagram.getPresentations().length);
+    }
+    
+    @Test
     void createNestingLinkPresentation_ok() throws Exception {
         // Get class diagram
         IClassDiagram classDiagram = (IClassDiagram) TestSupport.instance().getNamedElementByClassAndName(
@@ -417,5 +488,36 @@ public class StructureDiagramEditorToolTest {
         // Check that nothing was drawn on either diagram
         assertEquals(presentationCountBefore, classDiagram.getPresentations().length);
         assertEquals(anotherPresentationCountBefore, anotherClassDiagram.getPresentations().length);
+    }
+    
+    @Test
+    void createNestingLinkPresentation_ng_unsupportedDiagram() throws Exception {
+        // Create state machine diagram with two states
+        TransactionSupport transactionSupport = new TransactionSupport(projectAccessor.getTransactionManager());
+        StateMachineDiagramEditor stateMachineDiagramEditor = projectAccessor.getDiagramEditorFactory().getStateMachineDiagramEditor();
+        IStateMachineDiagram stateMachineDiagram = transactionSupport.call(() -> stateMachineDiagramEditor.createStatemachineDiagram(projectAccessor.getProject(), "Unsupported Diagram"));
+        stateMachineDiagramEditor.setDiagram(stateMachineDiagram);
+        INodePresentation state0 = transactionSupport.call(() -> stateMachineDiagramEditor.createState("State0", null, new Point2D.Double(0, 0)));
+        INodePresentation state1 = transactionSupport.call(() -> stateMachineDiagramEditor.createState("State1", null, new Point2D.Double(300, 0)));
+        
+        int presentationCountBefore = stateMachineDiagram.getPresentations().length;
+        
+        // ----------------------------------------
+        // Call createNestingLinkPresentation()
+        // ----------------------------------------
+        Exception exception = assertThrows(Exception.class, () -> {
+            TestSupport.instance().invokeToolMethodReturningDtoAndContents(
+                createNestingLinkPresentation,
+                tool,
+                new NewNestingLinkPresentationDTO(stateMachineDiagram.getId(), state0.getID(), state1.getID()),
+                LinkPresentationDTO.class);
+        });
+        
+        // Check exception
+        assertInstanceOf(IllegalArgumentException.class, exception.getCause());
+        assertTrue(exception.getCause().getMessage().contains("The target diagram 'Unsupported Diagram' (ID: " + stateMachineDiagram.getId() + ", type: StateMachineDiagram) is not supported."), exception.getCause().getMessage());
+        
+        // Check that nothing was drawn on the diagram
+        assertEquals(presentationCountBefore, stateMachineDiagram.getPresentations().length);
     }
 }

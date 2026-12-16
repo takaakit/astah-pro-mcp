@@ -22,7 +22,7 @@ public record AttributeDTO(
     @JsonPropertyDescription("Is Static")
     boolean isStatic,
     
-    @JsonPropertyDescription("Is initial value")
+    @JsonPropertyDescription("Initial value. An empty string in case there is none.")
     String initialValue,
     
     @JsonPropertyDescription("Multiplicity")

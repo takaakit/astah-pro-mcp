@@ -12,8 +12,10 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HexFormat;
+import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.LongPredicate;
@@ -28,6 +30,9 @@ final class ConvertedDocumentCache {
     
     // The name of an entry: <outputBaseName>-<key>.md
     private static final Pattern ENTRY_NAME = Pattern.compile(".+-[0-9a-f]{16}\\.md");
+    
+    // The name of an image of an entry: <outputBaseName>-<key>-image-<number>.png, whose entry is named after group 1
+    private static final Pattern IMAGE_NAME = Pattern.compile("(.+-[0-9a-f]{16})-image-\\d{1,9}\\.png");
     
     // The name of the file a process writes an entry to before renaming it: tmp-<process ID>-<random>.part
     private static final Pattern TEMPORARY_NAME = Pattern.compile("tmp-(\\d{1,18})-\\d+\\.part");
@@ -68,7 +73,7 @@ final class ConvertedDocumentCache {
     }
     
     // The converted document, or empty when there is none to use, in which case the caller converts it again
-    Optional<String> read(DocumentSource.Pdf pdf) {
+    Optional<ConvertedDocument> read(DocumentSource.Pdf pdf) {
         if (directory == null) {
             return Optional.empty();
         }
@@ -79,12 +84,25 @@ final class ConvertedDocumentCache {
         }
         
         try {
-            String markdown = Files.readString(entry, StandardCharsets.UTF_8);
-            if (markdown.isBlank()) {
+            String fileText = Files.readString(entry, StandardCharsets.UTF_8);
+            // A document with a notice is never handed out without it, since every copy must hold it
+            Optional<ConvertedDocument> document = pdf.notice().isPresent()
+                    ? ConvertedDocument.fromFileTextWithNotice(fileText, List.of())
+                    : Optional.of(ConvertedDocument.textOnly(fileText));
+            if (document.isEmpty()) {
+                log.warn("Ignore the cached document {}, which does not start with the notice of the document", entry);
+                return Optional.empty();
+            }
+            if (document.get().markdown().isBlank()) {
                 log.warn("Ignore the empty cached document {}", entry);
                 return Optional.empty();
             }
-            return Optional.of(markdown);
+            
+            if (!pdf.images()) {
+                return document;
+            }
+            
+            return readImages(pdf, entry, document.get());
             
         } catch (IOException e) {
             log.warn("Failed to read the cached document {}, so it is converted again", entry, e);
@@ -92,36 +110,79 @@ final class ConvertedDocumentCache {
         }
     }
     
+    // The document with every image its text marks. An image that is missing makes the whole entry unusable, since the client would read a marker without its image.
+    private Optional<ConvertedDocument> readImages(DocumentSource.Pdf pdf, Path entry, ConvertedDocument text) throws IOException {
+        int imageCount = ConvertedDocument.highestImageNumberIn(text.markdown());
+        List<byte[]> images = new ArrayList<>(imageCount);
+        for (int number = 1; number <= imageCount; number++) {
+            Path image = imageEntryOf(pdf, number);
+            if (!Files.isRegularFile(image, LinkOption.NOFOLLOW_LINKS)) {
+                log.warn("Ignore the cached document {}, whose image {} is missing", entry, image.getFileName());
+                return Optional.empty();
+            }
+            images.add(Files.readAllBytes(image));
+        }
+        return Optional.of(new ConvertedDocument(text.markdown(), images, text.notice()));
+    }
+    
     // Keeps the converted document. A failure costs only a conversion in a later session, so it is logged and not thrown.
-    void write(DocumentSource.Pdf pdf, String markdown) {
+    void write(DocumentSource.Pdf pdf, ConvertedDocument document) {
         if (directory == null) {
             return;
         }
         
         Path entry = entryOf(pdf);
-        Path temporary = null;
         try {
             Files.createDirectories(directory);
-            // Written under a name of its own and then renamed, so that another Astah reading the same entry never sees half of it
-            temporary = Files.createTempFile(directory, "tmp-" + ProcessHandle.current().pid() + "-", ".part");
-            Files.writeString(temporary, markdown, StandardCharsets.UTF_8);
-            Files.move(temporary, entry, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+            // The images before the entry, so that a reader who finds the entry also finds every image it marks
+            for (int i = 0; i < document.images().size(); i++) {
+                writeAtomically(imageEntryOf(pdf, i + 1), document.images().get(i));
+            }
+            // The notice in front of the text, since the entry is a copy of the document too
+            writeAtomically(entry, document.fileText().getBytes(StandardCharsets.UTF_8));
             log.info("Converted document cached: {}", entry);
             
         } catch (IOException e) {
             log.warn("Failed to cache the converted document {}", entry, e);
+        }
+    }
+    
+    // Written under a name of its own and then renamed, so that another Astah reading the same file never sees half of it
+    private void writeAtomically(Path file, byte[] bytes) throws IOException {
+        Path temporary = Files.createTempFile(directory, "tmp-" + ProcessHandle.current().pid() + "-", ".part");
+        try {
+            Files.write(temporary, bytes);
+            Files.move(temporary, file, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+            
+        } catch (IOException e) {
             deleteQuietly(temporary);
+            throw e;
         }
     }
     
     // The file that holds the given document for this build
     Path entryOf(DocumentSource.Pdf pdf) {
-        return directory.resolve(pdf.outputBaseName() + "-" + keyOf(pdf) + ".md");
+        return directory.resolve(entryBaseName(pdf) + ".md");
     }
     
-    // Changes whenever the PDF, its pages or the build changes, so that an entry is never read for a different document or build
+    // The file that holds the image with the given number, counted from 1, of the given document for this build
+    Path imageEntryOf(DocumentSource.Pdf pdf, int number) {
+        return directory.resolve(entryBaseName(pdf) + "-image-" + number + ".png");
+    }
+    
+    private String entryBaseName(DocumentSource.Pdf pdf) {
+        return pdf.outputBaseName() + "-" + keyOf(pdf);
+    }
+    
+    // Changes whenever the PDF, its pages, its section, whether it keeps its images, its notice or the build changes, so that an entry is never read for a different document or build
     private String keyOf(DocumentSource.Pdf pdf) {
-        String identity = String.join("\n", pdf.url(), pdf.pageSelection(), buildId);
+        String section = pdf.section()
+                .map(s -> s.firstHeading() + "\n" + s.nextHeading())
+                .orElse("");
+        String notice = pdf.notice()
+                .map(n -> n.pageSelection() + "\n" + n.requiredText())
+                .orElse("");
+        String identity = String.join("\n", pdf.url(), pdf.pageSelection(), section, String.valueOf(pdf.images()), notice, buildId);
         try {
             byte[] digest = MessageDigest.getInstance("SHA-256").digest(identity.getBytes(StandardCharsets.UTF_8));
             return HexFormat.of().formatHex(digest).substring(0, KEY_LENGTH);
@@ -158,6 +219,11 @@ final class ConvertedDocumentCache {
     private static boolean isStale(String fileName, Set<String> entriesInUse, LongPredicate isProcessAlive) {
         if (ENTRY_NAME.matcher(fileName).matches()) {
             return !entriesInUse.contains(fileName);
+        }
+        
+        Matcher image = IMAGE_NAME.matcher(fileName);
+        if (image.matches()) {
+            return !entriesInUse.contains(image.group(1) + ".md");
         }
         
         Matcher temporary = TEMPORARY_NAME.matcher(fileName);

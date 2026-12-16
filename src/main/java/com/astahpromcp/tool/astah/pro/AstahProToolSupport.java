@@ -186,13 +186,18 @@ public class AstahProToolSupport {
         return new ArrayList<>(astahDiagrams.values());
     }
 
+    public static boolean isOnDiagram(IPresentation astahPresentation, IDiagram astahDiagram) {
+        IDiagram astahActualDiagram = astahPresentation.getDiagram();
+        return astahActualDiagram != null && astahActualDiagram.getId().equals(astahDiagram.getId());
+    }
+
     // Fail unless the presentation is drawn on the given diagram. The diagram editors do not check this themselves.
     public static void requireOnDiagram(IPresentation astahPresentation, String role, IDiagram astahDiagram, String diagramRole, String remedy) {
-        IDiagram astahActualDiagram = astahPresentation.getDiagram();
-        if (astahActualDiagram != null && astahActualDiagram.getId().equals(astahDiagram.getId())) {
+        if (isOnDiagram(astahPresentation, astahDiagram)) {
             return;
         }
 
+        IDiagram astahActualDiagram = astahPresentation.getDiagram();
         throw new IllegalArgumentException(String.format(
             "The %s (ID: %s) is %s, not on the %s '%s' (ID: %s).%s",
             role, astahPresentation.getID(),
@@ -288,15 +293,22 @@ public class AstahProToolSupport {
         return getEntity(id, IAssociation.class, "association");
     }
     
-    public IAttribute getAssociationEnd(String id, int endIndex) {
+    // An end of an association, whichever end it is
+    public IAttribute getAssociationEnd(String id) {
         IAttribute astahAttribute = getEntity(id, IAttribute.class, "association end");
         
         // An ordinary attribute and a port are attributes too, but belong to no association
-        IAssociation astahAssociation = astahAttribute.getAssociation();
-        if (astahAssociation == null) {
+        if (astahAttribute.getAssociation() == null) {
             throw new IllegalArgumentException(String.format(
                 "Failed to get association end (ID: %s) because it is not an end of an association, such as an ordinary attribute or a port. Pass an ID listed as associationEndA or associationEndB by get_asso_info.", id));
         }
+        
+        return astahAttribute;
+    }
+    
+    public IAttribute getAssociationEnd(String id, int endIndex) {
+        IAttribute astahAttribute = getAssociationEnd(id);
+        IAssociation astahAssociation = astahAttribute.getAssociation();
         
         // End A is the first member end and end B the second
         IAttribute astahExpectedEnd = astahAssociation.getMemberEnds()[endIndex];

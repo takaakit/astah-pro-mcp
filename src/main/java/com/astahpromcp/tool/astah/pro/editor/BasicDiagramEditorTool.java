@@ -60,7 +60,7 @@ public class BasicDiagramEditorTool extends AstahToolProvider {
             
             ToolSupport.toolDefinitionReturningDtoAndContents(
                 "create_note_anchor",
-                "Create a new note anchor between the specified note (specified by presentation ID) and the specified target presentation (specified by ID) on the specified diagram (specified by ID), and return the newly created link presentation of the note anchor along with the updated diagram image in low resolution.",
+                "Create a new note anchor between the specified note (specified by presentation ID) and the specified target presentation (specified by presentation ID) on the specified diagram (specified by ID), and return the newly created link presentation of the note anchor along with the updated diagram image in low resolution.",
                 this::createNoteAnchor,
                 NewNoteAnchorDTO.class,
                 LinkPresentationDTO.class)
@@ -70,14 +70,7 @@ public class BasicDiagramEditorTool extends AstahToolProvider {
     private Pair<NodePresentationDTO, List<McpSchema.Content>> createNote(NewNoteDTO param) throws Exception {
         IDiagram astahDiagram = astahProToolSupport.getDiagram(param.targetDiagramId());
         
-        BasicDiagramEditor basicDiagramEditor;
-        try {
-            basicDiagramEditor = (BasicDiagramEditor) diagramEditorSupport.getCorrespondingDiagramEditor(astahDiagram);
-        } catch (Exception e) {
-            throw new RuntimeException("Failed to get basic diagram editor.", e);
-        }
-        
-        basicDiagramEditor.setDiagram(astahDiagram);
+        BasicDiagramEditor basicDiagramEditor = basicDiagramEditorFor(astahDiagram);
         
         INodePresentation astahNodePresentation = txnAstah.call(() -> {
             INodePresentation notePresentation = basicDiagramEditor.createNote(
@@ -95,7 +88,7 @@ public class BasicDiagramEditorTool extends AstahToolProvider {
                     if (!InvalidEditingException.UNSUPPORTED_ELEMENT_ERROR_KEY.equals(e.getKey())) {
                         throw e;
                     } else {
-                        throw new RuntimeException(String.format(Locale.ROOT, "The note cannot be created on this diagram as it is. The size of a note cannot be changed here, so a note wider than %.1f points cannot be narrowed to fit. This note would be %.1f points wide. Insert line breaks (\\n) into noteContent so that every line is at most %.1f points wide, and call create_note again.", NOTE_MAX_WIDTH, notePresentation.getWidth(), NOTE_MAX_WIDTH), e);
+                        throw new IllegalArgumentException(String.format(Locale.ROOT, "The note cannot be created on this diagram as it is. The size of a note cannot be changed here, so a note wider than %.1f points cannot be narrowed to fit. This note would be %.1f points wide. Break its longest line into at least %d lines with actual newline characters (U+000A), not the escape sequence \\n, so that every line is at most %.1f points wide, and call create_note again.", NOTE_MAX_WIDTH, notePresentation.getWidth(), (int) Math.ceil(notePresentation.getWidth() / NOTE_MAX_WIDTH), NOTE_MAX_WIDTH), e);
                     }
                 }
                 notePresentation.setLocation(new Point2D.Double(param.locationX(), param.locationY()));
@@ -120,14 +113,7 @@ public class BasicDiagramEditorTool extends AstahToolProvider {
         requireOnDiagram(astahPresentation, "target presentation", astahDiagram);
         requireNoNoteAnchorBetween(astahNote, astahPresentation);
         
-        BasicDiagramEditor basicDiagramEditor;
-        try {
-            basicDiagramEditor = (BasicDiagramEditor) diagramEditorSupport.getCorrespondingDiagramEditor(astahDiagram);
-        } catch (Exception e) {
-            throw new RuntimeException("Failed to get basic diagram editor.", e);
-        }
-        
-        basicDiagramEditor.setDiagram(astahDiagram);
+        BasicDiagramEditor basicDiagramEditor = basicDiagramEditorFor(astahDiagram);
         
         ILinkPresentation astahLinkPresentation = txnAstah.call(() -> {
             return basicDiagramEditor.createNoteAnchor(
@@ -140,6 +126,19 @@ public class BasicDiagramEditorTool extends AstahToolProvider {
         McpSchema.Content thumbnailContent = imageCaptureSupport.createThumbnailContent(param.targetDiagramId());
         
         return Pair.of(dto, List.of(thumbnailContent));
+    }
+    
+    // The editor that places notes and note anchors on the diagram
+    private BasicDiagramEditor basicDiagramEditorFor(IDiagram astahDiagram) throws InvalidEditingException {
+        BasicDiagramEditor basicDiagramEditor;
+        try {
+            basicDiagramEditor = diagramEditorSupport.getNoteEditor(astahDiagram);
+        } catch (Exception e) {
+            throw new RuntimeException("Failed to get the diagram editor.", e);
+        }
+        
+        basicDiagramEditor.setDiagram(astahDiagram);
+        return basicDiagramEditor;
     }
     
     // Astah casts the model of the note to a comment, so any other node fails with an unexplained error

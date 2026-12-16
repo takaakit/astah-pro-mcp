@@ -76,37 +76,37 @@ public class AssociationToolTest {
         setInitialValueOfAssociationEndA = TestSupport.getAccessibleMethod(
             AssociationTool.class,
             "setInitialValueOfAssociationEndA",
-            AttributeWithInitialValueDTO.class);
+            AssociationEndWithInitialValueDTO.class);
         
         // setInitialValueOfAssociationEndB() method
         setInitialValueOfAssociationEndB = TestSupport.getAccessibleMethod(
             AssociationTool.class,
             "setInitialValueOfAssociationEndB",
-            AttributeWithInitialValueDTO.class);
+            AssociationEndWithInitialValueDTO.class);
         
         // setStaticOfAssociationEndA() method
         setStaticOfAssociationEndA = TestSupport.getAccessibleMethod(
             AssociationTool.class,
             "setStaticOfAssociationEndA",
-            AttributeWithStaticDTO.class);
+            AssociationEndWithStaticDTO.class);
         
         // setStaticOfAssociationEndB() method
         setStaticOfAssociationEndB = TestSupport.getAccessibleMethod(
             AssociationTool.class,
             "setStaticOfAssociationEndB",
-            AttributeWithStaticDTO.class);
+            AssociationEndWithStaticDTO.class);
         
         // setMultiplicityOfAssociationEndA() method
         setMultiplicityOfAssociationEndA = TestSupport.getAccessibleMethod(
             AssociationTool.class,
             "setMultiplicityOfAssociationEndA",
-            AttributeWithMultiplicityDTO.class);
+            AssociationEndWithMultiplicityDTO.class);
         
         // setMultiplicityOfAssociationEndB() method
         setMultiplicityOfAssociationEndB = TestSupport.getAccessibleMethod(
             AssociationTool.class,
             "setMultiplicityOfAssociationEndB",
-            AttributeWithMultiplicityDTO.class);
+            AssociationEndWithMultiplicityDTO.class);
         
         // setAggregationKindOfAssociationEndA() method
         setAggregationKindOfAssociationEndA = TestSupport.getAccessibleMethod(
@@ -313,7 +313,7 @@ public class AssociationToolTest {
         String associationEndAId = association.getMemberEnds()[0].getId();
         
         // Create input DTO
-        AttributeWithInitialValueDTO inputDTO = new AttributeWithInitialValueDTO(
+        AssociationEndWithInitialValueDTO inputDTO = new AssociationEndWithInitialValueDTO(
             associationEndAId,
             "888");
         
@@ -347,7 +347,7 @@ public class AssociationToolTest {
         String associationEndBId = association.getMemberEnds()[1].getId();
         
         // Create input DTO
-        AttributeWithInitialValueDTO inputDTO = new AttributeWithInitialValueDTO(
+        AssociationEndWithInitialValueDTO inputDTO = new AssociationEndWithInitialValueDTO(
             associationEndBId,
             "888");
         
@@ -381,7 +381,7 @@ public class AssociationToolTest {
         String associationEndAId = association.getMemberEnds()[0].getId();
         
         // Create input DTO
-        AttributeWithStaticDTO inputDTO = new AttributeWithStaticDTO(
+        AssociationEndWithStaticDTO inputDTO = new AssociationEndWithStaticDTO(
             associationEndAId,
             true);
         
@@ -415,7 +415,7 @@ public class AssociationToolTest {
         String associationEndBId = association.getMemberEnds()[1].getId();
         
         // Create input DTO
-        AttributeWithStaticDTO inputDTO = new AttributeWithStaticDTO(
+        AssociationEndWithStaticDTO inputDTO = new AssociationEndWithStaticDTO(
             associationEndBId,
             true);
         
@@ -449,7 +449,7 @@ public class AssociationToolTest {
         String associationEndAId = association.getMemberEnds()[0].getId();
         
         // Create input DTO
-        AttributeWithMultiplicityDTO inputDTO = new AttributeWithMultiplicityDTO(
+        AssociationEndWithMultiplicityDTO inputDTO = new AssociationEndWithMultiplicityDTO(
             associationEndAId,
             "1",
             "10");
@@ -484,7 +484,7 @@ public class AssociationToolTest {
         String associationEndAId = association.getMemberEnds()[0].getId();
         
         // Create input DTO
-        AttributeWithMultiplicityDTO inputDTO = new AttributeWithMultiplicityDTO(
+        AssociationEndWithMultiplicityDTO inputDTO = new AssociationEndWithMultiplicityDTO(
             associationEndAId,
             "10",
             "*");
@@ -519,7 +519,7 @@ public class AssociationToolTest {
         String associationEndAId = association.getMemberEnds()[0].getId();
         
         // Create input DTO
-        AttributeWithMultiplicityDTO inputDTO = new AttributeWithMultiplicityDTO(
+        AssociationEndWithMultiplicityDTO inputDTO = new AssociationEndWithMultiplicityDTO(
             associationEndAId,
             "MIN",
             "MAX");
@@ -554,7 +554,7 @@ public class AssociationToolTest {
         String associationEndAId = association.getMemberEnds()[0].getId();
         
         // Create input DTO
-        AttributeWithMultiplicityDTO inputDTO = new AttributeWithMultiplicityDTO(
+        AssociationEndWithMultiplicityDTO inputDTO = new AssociationEndWithMultiplicityDTO(
             associationEndAId,
             "0",
             "MAX");
@@ -589,7 +589,7 @@ public class AssociationToolTest {
         String associationEndAId = association.getMemberEnds()[0].getId();
         
         // Create input DTO
-        AttributeWithMultiplicityDTO inputDTO = new AttributeWithMultiplicityDTO(
+        AssociationEndWithMultiplicityDTO inputDTO = new AssociationEndWithMultiplicityDTO(
             associationEndAId,
             "MIN",
             "5");
@@ -624,7 +624,7 @@ public class AssociationToolTest {
         String associationEndAId = association.getMemberEnds()[0].getId();
         
         // Create input DTO
-        AttributeWithMultiplicityDTO inputDTO = new AttributeWithMultiplicityDTO(
+        AssociationEndWithMultiplicityDTO inputDTO = new AssociationEndWithMultiplicityDTO(
             associationEndAId,
             "MAX",
             "");
@@ -659,7 +659,7 @@ public class AssociationToolTest {
         String associationEndAId = association.getMemberEnds()[0].getId();
         
         // Create input DTO
-        AttributeWithMultiplicityDTO inputDTO = new AttributeWithMultiplicityDTO(
+        AssociationEndWithMultiplicityDTO inputDTO = new AssociationEndWithMultiplicityDTO(
             associationEndAId,
             "",
             "MAX");
@@ -694,7 +694,7 @@ public class AssociationToolTest {
         String associationEndAId = association.getMemberEnds()[0].getId();
         
         // Create input DTO
-        AttributeWithMultiplicityDTO inputDTO = new AttributeWithMultiplicityDTO(
+        AssociationEndWithMultiplicityDTO inputDTO = new AssociationEndWithMultiplicityDTO(
             associationEndAId,
             "5",
             "");
@@ -729,7 +729,7 @@ public class AssociationToolTest {
         String associationEndAId = association.getMemberEnds()[0].getId();
         
         // Create input DTO
-        AttributeWithMultiplicityDTO inputDTO = new AttributeWithMultiplicityDTO(
+        AssociationEndWithMultiplicityDTO inputDTO = new AssociationEndWithMultiplicityDTO(
             associationEndAId,
             "",
             "5");
@@ -764,7 +764,7 @@ public class AssociationToolTest {
         String associationEndAId = association.getMemberEnds()[0].getId();
         
         // Create input DTO
-        AttributeWithMultiplicityDTO inputDTO = new AttributeWithMultiplicityDTO(
+        AssociationEndWithMultiplicityDTO inputDTO = new AssociationEndWithMultiplicityDTO(
             associationEndAId,
             "5",
             "5");
@@ -799,7 +799,7 @@ public class AssociationToolTest {
         String associationEndAId = association.getMemberEnds()[0].getId();
         
         // Create input DTO (Astah would store '5..2' as '0..*')
-        AttributeWithMultiplicityDTO inputDTO = new AttributeWithMultiplicityDTO(
+        AssociationEndWithMultiplicityDTO inputDTO = new AssociationEndWithMultiplicityDTO(
             associationEndAId,
             "5..2",
             "");
@@ -837,7 +837,7 @@ public class AssociationToolTest {
         String associationEndBId = association.getMemberEnds()[1].getId();
         
         // Create input DTO
-        AttributeWithMultiplicityDTO inputDTO = new AttributeWithMultiplicityDTO(
+        AssociationEndWithMultiplicityDTO inputDTO = new AssociationEndWithMultiplicityDTO(
             associationEndBId,
             "1",
             "10");
@@ -872,7 +872,7 @@ public class AssociationToolTest {
         String associationEndBId = association.getMemberEnds()[1].getId();
         
         // Create input DTO
-        AttributeWithMultiplicityDTO inputDTO = new AttributeWithMultiplicityDTO(
+        AssociationEndWithMultiplicityDTO inputDTO = new AssociationEndWithMultiplicityDTO(
             associationEndBId,
             "10",
             "*");
@@ -907,7 +907,7 @@ public class AssociationToolTest {
         String associationEndBId = association.getMemberEnds()[1].getId();
         
         // Create input DTO
-        AttributeWithMultiplicityDTO inputDTO = new AttributeWithMultiplicityDTO(
+        AssociationEndWithMultiplicityDTO inputDTO = new AssociationEndWithMultiplicityDTO(
             associationEndBId,
             "MIN",
             "MAX");
@@ -942,7 +942,7 @@ public class AssociationToolTest {
         String associationEndBId = association.getMemberEnds()[1].getId();
         
         // Create input DTO
-        AttributeWithMultiplicityDTO inputDTO = new AttributeWithMultiplicityDTO(
+        AssociationEndWithMultiplicityDTO inputDTO = new AssociationEndWithMultiplicityDTO(
             associationEndBId,
             "0",
             "MAX");
@@ -977,7 +977,7 @@ public class AssociationToolTest {
         String associationEndBId = association.getMemberEnds()[1].getId();
         
         // Create input DTO
-        AttributeWithMultiplicityDTO inputDTO = new AttributeWithMultiplicityDTO(
+        AssociationEndWithMultiplicityDTO inputDTO = new AssociationEndWithMultiplicityDTO(
             associationEndBId,
             "MIN",
             "5");
@@ -1012,7 +1012,7 @@ public class AssociationToolTest {
         String associationEndBId = association.getMemberEnds()[1].getId();
         
         // Create input DTO
-        AttributeWithMultiplicityDTO inputDTO = new AttributeWithMultiplicityDTO(
+        AssociationEndWithMultiplicityDTO inputDTO = new AssociationEndWithMultiplicityDTO(
             associationEndBId,
             "MAX",
             "");
@@ -1047,7 +1047,7 @@ public class AssociationToolTest {
         String associationEndBId = association.getMemberEnds()[1].getId();
         
         // Create input DTO
-        AttributeWithMultiplicityDTO inputDTO = new AttributeWithMultiplicityDTO(
+        AssociationEndWithMultiplicityDTO inputDTO = new AssociationEndWithMultiplicityDTO(
             associationEndBId,
             "",
             "MAX");
@@ -1082,7 +1082,7 @@ public class AssociationToolTest {
         String associationEndBId = association.getMemberEnds()[1].getId();
         
         // Create input DTO
-        AttributeWithMultiplicityDTO inputDTO = new AttributeWithMultiplicityDTO(
+        AssociationEndWithMultiplicityDTO inputDTO = new AssociationEndWithMultiplicityDTO(
             associationEndBId,
             "5",
             "");
@@ -1117,7 +1117,7 @@ public class AssociationToolTest {
         String associationEndBId = association.getMemberEnds()[1].getId();
         
         // Create input DTO
-        AttributeWithMultiplicityDTO inputDTO = new AttributeWithMultiplicityDTO(
+        AssociationEndWithMultiplicityDTO inputDTO = new AssociationEndWithMultiplicityDTO(
             associationEndBId,
             "",
             "5");
@@ -1152,7 +1152,7 @@ public class AssociationToolTest {
         String associationEndBId = association.getMemberEnds()[1].getId();
         
         // Create input DTO
-        AttributeWithMultiplicityDTO inputDTO = new AttributeWithMultiplicityDTO(
+        AssociationEndWithMultiplicityDTO inputDTO = new AssociationEndWithMultiplicityDTO(
             associationEndBId,
             "5",
             "5");
@@ -1187,7 +1187,7 @@ public class AssociationToolTest {
         String associationEndBId = association.getMemberEnds()[1].getId();
         
         // Create input DTO (Astah would store '5..2' as '0..*')
-        AttributeWithMultiplicityDTO inputDTO = new AttributeWithMultiplicityDTO(
+        AssociationEndWithMultiplicityDTO inputDTO = new AssociationEndWithMultiplicityDTO(
             associationEndBId,
             "5..2",
             "");

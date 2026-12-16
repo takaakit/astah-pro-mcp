@@ -3,6 +3,8 @@ package com.astahpromcp.tool.mcptoolscript;
 import com.astahpromcp.config.McpServerConfig;
 import com.astahpromcp.tool.common.BoundedWriter;
 import com.astahpromcp.tool.common.LfLineEndingPrintWriter;
+import com.astahpromcp.tool.common.NashornHardening;
+import com.astahpromcp.tool.common.ScriptErrorMessage;
 import com.astahpromcp.tool.common.ScriptErrorOutput;
 import com.astahpromcp.tool.common.ScriptLine;
 import com.astahpromcp.tool.common.StopWhenInterruptedWriter;
@@ -43,68 +45,11 @@ public class McpToolScriptExecutor {
         }
     }
     
-    // Removes the globals a script could otherwise escape through, before any script of ours or the user's runs.
-    //
-    // A deny-all ClassFilter is not enough on its own. It stops class resolution and Java reflection, but the shell
-    // built-ins (exit, quit, load) are not classes, and JSR-223 injects 'engine' and 'context'. 'engine' is the worst
-    // of them: engine.getFactory().getScriptEngine() is an ordinary method call, not reflection, and hands back a
-    // fresh engine with no filter at all -- from which Java.type() works without restriction.
-    //
-    // 'engine' and 'context' are not own properties of the global; Nashorn resolves them through __noSuchProperty__
-    // against the ScriptContext, which is why neutralizing __noSuchProperty__ closes the channel itself rather than
-    // just the two names known today. Values injected later with engine.put() become real own properties and are
-    // unaffected by that.
-    //
-    // Object.bindProperties links the members of a Java object straight through Dynalink's BeansLinker, past every linker
-    // that is not Nashorn's own.
-    private static final String HARDENING_BOOTSTRAP = """
-            (function (global) {
-                "use strict";
-                var denied = [
-                    "exit", "quit", "load", "loadWithNewGlobal", "readFully",
-                    "Java", "JavaImporter", "Packages", "JSAdapter",
-                    "com", "edu", "java", "javafx", "javax", "org",
-                    "engine", "context",
-                    "__noSuchProperty__"
-                ];
-                
-                for (var i = 0; i < denied.length; i++) {
-                    var name = denied[i];
-                    try { delete global[name]; } catch (ignored) {}
-                    try {
-                        Object.defineProperty(global, name, {
-                            value: undefined,
-                            writable: false,
-                            configurable: false,
-                            enumerable: false
-                        });
-                    } catch (ignored) {}
-                }
-                
-                try { delete Object.bindProperties; } catch (ignored) {}
-                try {
-                    Object.defineProperty(Object, "bindProperties", {
-                        value: undefined,
-                        writable: false,
-                        configurable: false,
-                        enumerable: false
-                    });
-                } catch (ignored) {}
-                
-                var survivors = [];
-                for (var j = 0; j < denied.length; j++) {
-                    if (typeof global[denied[j]] !== "undefined") {
-                        survivors.push(denied[j]);
-                    }
-                }
-                if (typeof Object.bindProperties !== "undefined") {
-                    survivors.push("Object.bindProperties");
-                }
-                if (survivors.length > 0) {
-                    throw new Error("Failed to neutralize globals: " + survivors.join(", "));
-                }
-            })(this);
-            """;
+    // Removes the globals a script could otherwise escape through, before any script of ours or the user's runs. With a
+    // deny-all ClassFilter there is no class for a script to reach, so the entry points to Java classes go as well.
+    static final NashornHardening HARDENING = NashornHardening.alsoDenying(
+            "Java", "JavaImporter", "Packages", "JSAdapter",
+            "com", "edu", "java", "javafx", "javax", "org");
     
     // Builds the tools object the script calls through.
     //
@@ -259,7 +204,7 @@ public class McpToolScriptExecutor {
         // Order matters. The hardening has to complete before anything else is put into the engine, because it
         // deletes global names, and before any script runs, because that is what it is protecting them from.
         try {
-            engine.eval(HARDENING_BOOTSTRAP);
+            HARDENING.applyTo(engine);
             
         } catch (Throwable t) {
             log.error("Failed to neutralize the mcp tool script globals; refusing to run it", t);
@@ -336,7 +281,7 @@ public class McpToolScriptExecutor {
             
         } else if (error instanceof ScriptException exception) {
             return Result.failure(
-                withModelChangesNote(scriptErrorMessage(exception), modelChanges),
+                withModelChangesNote(ScriptErrorMessage.of(exception), modelChanges),
                 exception.getLineNumber(),
                 exception.getColumnNumber(),
                 -1,
@@ -416,14 +361,5 @@ public class McpToolScriptExecutor {
                 new String[] { "-strict" },
                 McpToolScriptExecutor.class.getClassLoader(),
                 denyAll);
-    }
-    
-    private static String scriptErrorMessage(ScriptException exception) {
-        String message = exception.getLocalizedMessage();
-        if (message == null) {
-            return exception.toString();
-        } else {
-            return message.replaceFirst("javax\\.script\\.ScriptException: ", "");
-        }
     }
 }

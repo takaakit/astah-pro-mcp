@@ -69,12 +69,7 @@ public class McpToolScriptExampleTool implements ToolProvider {
     static final List<String> EXAMPLE_FILES = EXAMPLES.stream().map(Example::file).toList();
     
     // The names McpToolScriptExecutor locks on the global object
-    static final List<String> RESERVED_NAMES = List.of(
-        "engine", "context",
-        "Java", "JavaImporter", "Packages", "JSAdapter",
-        "com", "edu", "java", "javafx", "javax", "org",
-        "exit", "quit", "load", "loadWithNewGlobal", "readFully",
-        "__noSuchProperty__");
+    static final List<String> RESERVED_NAMES = McpToolScriptExecutor.HARDENING.deniedGlobals();
     
     static final String ENVIRONMENT_NOTE = """
 The script environment, where it differs from plain JavaScript.

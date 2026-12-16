@@ -279,7 +279,7 @@ public class DiagramLayoutLintTool extends AstahToolProvider {
         return sb;
     }
     
-    // Whether the given node presentation is an end of the link, or encloses that end.
+    // Whether the given node presentation is the given presentation itself, or encloses it through getParent().
     // Comparing against the ends alone is not enough on a sequence diagram: the end of a message there is the activation the message leaves or starts, never the lifeline that activation sits on, while the nodes checked against are the lifelines.
     private static boolean isEndOrItsAncestor(INodePresentation nodePresentation, IPresentation end) {
         IPresentation current = end;

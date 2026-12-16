@@ -9,19 +9,19 @@ final class ArchitectureScenarioEvaluationSteps {
 
     private static final String SUBAGENT_NOTE = "If you are a subagent - an agent launched by another agent, not the one the user asked - stop here and do not carry out these steps. The agent that launched you carries them out once, after the work of all its subagents is in the project.";
 
-    private static final String EXISTING_FILES_NOTE = "At least one of these files already exists. If step 1 finds that the scenario file is yours, these steps were interrupted partway: read what exists with your file-reading tool, and resume from the first step whose output is missing from them. If the evaluation results file already has \"# Changes After the Evaluation\", every step is done: do not evaluate again, but go on with the steps for after you have finished editing, recording their edits as step 6 says, and call this tool with the stage 'closing' when you have performed them.\n";
+    static final String EXISTING_FILES_NOTE = "At least one of these files already exists. If step 1 finds that the scenario file is yours, these steps were interrupted partway: read what exists with your file-reading tool, and resume from the first step whose output is missing from them. If the evaluation results file already has \"# Changes After the Evaluation\", every step is done: do not evaluate again, but go on with the steps for after you have finished editing, recording their edits as step 6 says, and call this tool with the stage 'closing' when you have performed them.\n";
 
     // The edits recorded under "# Changes After the Evaluation", which the closing checks the scenarios against
     private static final String RECORDED_EDITS = "one line for each edit that adds, changes, deletes or renames a model element or a relationship - not one that only rewords a definition or a note, or only changes a presentation - saying what changed and giving the IDs of the elements it touches";
 
-    // What the read_scenarios tool tells while the evaluation is under way, so that it is resumed after a context compression
+    // What the read_architecture_scenarios tool tells while the evaluation is under way, so that it is resumed after a context compression
     private static final String EVALUATION_UNDER_WAY = """
 The architecture scenario evaluation and improvement against the scenarios has begun and has not been handed over yet.
 - If you are a subagent - an agent launched by another agent, not the one the user asked - do nothing about it: the agent that launched you carries it out.
 - If the Request under "# Work" is the request you are working on, and the steps that the architecture_scenario_evaluation_steps tool returned are no longer in your context - after a context compression, for example - call that tool with the stage 'evaluation' again, and resume its steps from the first one whose output is missing.
 """;
 
-    // What the read_scenarios tool tells once the evaluation has been handed over, so that the edits after it are still recorded, and it is still closed, after a context compression
+    // What the read_architecture_scenarios tool tells once the evaluation has been handed over, so that the edits after it are still recorded, and it is still closed, after a context compression
     private static final String EVALUATION_HANDED_OVER = """
 The architecture scenario evaluation and improvement against the scenarios has been handed over to the steps for after you have finished editing, and has not been closed.
 - If you are a subagent - an agent launched by another agent, not the one the user asked - do nothing about it: the agent that launched you records your edits and closes the evaluation.
@@ -30,7 +30,7 @@ The architecture scenario evaluation and improvement against the scenarios has b
 
     private static final String UNRESOLVED_TRADE_OFF = "   - Unresolved trade-off: the scenario is named under \"# Unresolved Trade-offs\", and resolving its NG would make the other scenario of the pair NG. Which of the two comes first is for the user to decide.\n";
 
-    private static final String OUTSIDE_THE_REQUEST = "   - Outside the request: the NG could only be resolved by changing parts of the existing architecture that the Request under \"# Work\" does not concern. The request does not ask for that work; the scenario is reported as an existing issue.\n";
+    static final String OUTSIDE_THE_REQUEST = "   - Outside the request: the NG could only be resolved by changing parts of the existing architecture that the Request under \"# Work\" does not concern. The request does not ask for that work; the scenario is reported as an existing issue.\n";
 
     private static final String NOT_EVALUATED_SUBAGENT_NOTE = "- If you are a subagent - an agent launched by another agent, not the one the user asked - do nothing.";
 
@@ -102,10 +102,14 @@ Use the paths exactly as they are given here. Do not reuse a path from earlier i
    Call the read_architecture_scenarios tool, even if you read the scenarios earlier.
    The scenario file was last modified {MINUTES} minute(s) ago. Confirm that you wrote it yourself in the piece of work you have just done, and that the Request under "# Work" is the request you worked on. If that is not so, it was left behind by another piece of work. Do not evaluate against it. {IF_LEFT_BEHIND}
 
-2. Map the scenarios onto the architecture.
-   Map each concrete scenario, one at a time, onto the architecture you created or changed: find the elements of the model that the scenario involves, and what each of them does in it. Read the model through the tools of this MCP server - what each element is responsible for, and how it is related to the others - and do NOT map a scenario by matching its words with element names or with diagram images.
+2. Review the architecture from the perspective of each stakeholder.
+   Review the architecture you created or changed by perspective-based reading: review each concrete scenario from the perspective of the stakeholder it is listed under in the scenario file, and from no other. The perspectives are those stakeholders - not a designer, a tester or a user in general - each with the questions under "# Perspectives".
+   Take the stakeholders one at a time, and review every scenario of one stakeholder before you take the next. Do NOT review the scenarios from a general point of view and then name their stakeholders.
+   For each scenario of the stakeholder, first take up the perspective: read the scenario, and the questions that "# Perspectives" lists under its stakeholder for its quality attribute. Take them as they are: do not revise a question to fit the architecture.
+   Then map the scenario onto the architecture: find the elements of the model that the scenario involves, and what each of them does in it. Read the model through the tools of this MCP server - what each element is responsible for, and how it is related to the others - and do NOT map a scenario by matching its words with element names or with diagram images.
    - A scenario in which the system is used is mapped by following it from its Situation to its Response: each part of it falls to an element that is responsible for that part, and it passes from each element to the next over a relationship, an interface or a message that the model has.
    - A scenario in which the system is changed - replacing a notification mechanism, for example - is mapped by listing what the change adds, changes or deletes - elements, relationships and interfaces - together with the elements that would have to change in turn because they depend on something that changes.
+   Answer each question of the perspective, as the stakeholder would want it answered, from the mapping. Ground every answer in the model, naming the elements it rests on, each as Name (ID); where the model cannot answer a question, name the elements that leave it unanswered and say what information is missing.
    Judge each scenario by its mapping, against its Measure: the mapping has to show that the Response is achieved to the extent the Measure states. For a scenario in which the system is changed, the list has to stay within the Measure.
    Assign exactly one verdict to each concrete scenario:
    - OK: the scenario can be mapped, and its mapping meets the Measure.
@@ -113,7 +117,7 @@ Use the paths exactly as they are given here. Do not reuse a path from earlier i
    - NOT-EVALUABLE: the architecture does not contain the information the verdict needs - for example, a performance scenario against an architecture that says nothing about timing or deployment. NOT-EVALUABLE is allowed ONLY for missing information, never because the evaluation is laborious. State what information is missing.
    When only part of a scenario can be judged - it can be mapped, but its Measure sets a condition, on the number of screens or on the response time for example, that the mapping cannot show - the verdict is NG if the part that can be judged fails, and NOT-EVALUABLE otherwise. Write the mapping you could make under "Mapping" and what is missing under "Reason or missing information".
    Write the results to the evaluation results file in the format below: a table with a row for each concrete scenario, and after it a section for each. Every concrete scenario MUST have a row and a section; silently omitting one is forbidden. Keep the cells of the table short: the elements and the mapping belong in the section.
-   Under "Elements", list every element the mapping involves - a class, a relationship, a lifeline, a message and the like - as its name followed by its ID in parentheses, as the tools of this MCP server return them, and a relationship without a name as what it connects followed by its ID. Under "Mapping", say what each of those elements does in the scenario - in the order in which the scenario goes through them, for a scenario in which the system is used, or what the change does to it, for one in which the system is changed - and how the Measure holds or fails.
+   Under "Perspective", give the stakeholder the scenario is listed under. Under "Elements", list every element the mapping involves - a class, a relationship, a lifeline, a message and the like - as its name followed by its ID in parentheses, as the tools of this MCP server return them, and a relationship without a name as what it connects followed by its ID. Under "Mapping", say what each of those elements does in the scenario - in the order in which the scenario goes through them, for a scenario in which the system is used, or what the change does to it, for one in which the system is changed - and how the Measure holds or fails. Under "Answers", answer each question of the perspective by its ID.
 
    > # Evaluation Results
    > OK: <count> / NG: <count> / NOT-EVALUABLE: <count>
@@ -123,8 +127,11 @@ Use the paths exactly as they are given here. Do not reuse a path from earlier i
    > | S-01 | ... | ... | OK | |
    >
    > ## S-01
+   > - Perspective: <the stakeholder the scenario is listed under>
    > - Elements: <every element the mapping involves, each as Name (ID)>
    > - Mapping: <what each element does in the scenario, in order, or what the change does to it, and how the Measure holds or fails>
+   > - Answers:
+   >   - P-01: <the answer to the question of the perspective, naming the elements it rests on, each as Name (ID)>
 
 3. Work out the improvements.
    Referring to the evaluation results file, decide for each NG scenario whether an improvement is to be worked out for it.
@@ -155,7 +162,7 @@ Use the paths exactly as they are given here. Do not reuse a path from earlier i
    If no improvement was applied, skip step 5.
 
 5. Re-evaluate the scenarios that the improvements touched.
-   Map each of the following scenarios, and no other, onto the improved architecture once more, as step 2 says. Make each mapping afresh, reading the model through the tools again, instead of adjusting the mapping of step 2.
+   Review each of the following scenarios, and no other, against the improved architecture once more, as step 2 says. Make each mapping and each answer afresh, reading the model through the tools again, instead of adjusting those of step 2.
    - A scenario whose verdict in step 2 was NG and that an applied improvement was meant to resolve.
    - A scenario whose verdict in step 2 was OK and that an applied improvement touched: one named under "Effect on other scenarios" of an applied improvement, or one whose Elements include an element that an applied improvement changed or deleted, or an element at either end of a relationship that an applied improvement added, changed or deleted. Tell these by the IDs under "Elements" and under "Change", not by names.
    Assign each the verdict OK, NG or NOT-EVALUABLE by the rules of step 2. Append the results to the evaluation results file in the format below, with a section for each scenario as in step 2.
@@ -167,8 +174,11 @@ Use the paths exactly as they are given here. Do not reuse a path from earlier i
    > | S-05 | OK | I-01 changes BankService (7e4d-...) | OK | |
    >
    > ## S-02
+   > - Perspective: <the stakeholder the scenario is listed under>
    > - Elements: <every element the mapping involves, each as Name (ID)>
    > - Mapping: <what each element does in the scenario now, in order, or what the change does to it, and how the Measure holds or fails>
+   > - Answers:
+   >   - P-01: <the answer to the question of the perspective, naming the elements it rests on, each as Name (ID)>
 
    Do this once only. Do not improve the architecture again for a scenario that is still NG, nor for one that an improvement has turned from OK to NG: both are reported when you close the evaluation. Which comes first, a scenario turned NG or the scenarios the improvement resolves, is for the user to decide.
 
@@ -214,6 +224,7 @@ Use the paths exactly as they are given here. Do not reuse a path from earlier i
 
 3. Check the scenarios against the changes made after the evaluation.
    Map onto the architecture once more, reading the model through the tools, each scenario whose verdict so far - that of the re-evaluation where there is one, and that of the first evaluation otherwise - is OK and whose Elements in that evaluation include an element that a line under "# Changes After the Evaluation" touches, or that step 2 found no longer in the model. Map it as the evaluation did, afresh rather than by adjusting the earlier mapping: follow a scenario in which the system is used from its Situation to its Response through the elements responsible for each part and the relationships, interfaces or messages between them, and list for a scenario in which the system is changed what the change adds, changes or deletes and what would have to change in turn. A rename alone does not call for mapping a scenario again, since its Elements name each element by its ID. If the evaluation results file has no "# Changes After the Evaluation", or you cannot be sure that it records every such edit - after a context compression, for example - map every scenario whose verdict so far is OK again.
+   Review each of them, as the evaluation did, by perspective-based reading: take the stakeholders one at a time, and for each scenario of a stakeholder, answer from its perspective alone the questions that "# Perspectives" in the scenario file lists under that stakeholder for the scenario's quality attribute, grounding every answer in the model, each element as Name (ID).
    Assign each the verdict OK, NG or NOT-EVALUABLE by the rules of the evaluation. Append the results to the evaluation results file in the format below, with a section for each scenario as in the evaluation, or the heading followed by the line "No scenario was touched."
 
    > # Post-Editing Check Results
@@ -222,8 +233,11 @@ Use the paths exactly as they are given here. Do not reuse a path from earlier i
    > | S-01 | The type of the lifeline bank (3c5e-...) changed | OK | |
    >
    > ## S-01
+   > - Perspective: <the stakeholder the scenario is listed under>
    > - Elements: <every element the mapping involves, each as Name (ID)>
    > - Mapping: <what each element does in the scenario now, in order, or what the change does to it, and how the Measure holds or fails>
+   > - Answers:
+   >   - P-01: <the answer to the question of the perspective, naming the elements it rests on, each as Name (ID)>
 
    Do not change the architecture for a scenario that is NG here. It is reported with the change that made it NG, and whether to keep that change is for the user to decide.
 
@@ -287,7 +301,7 @@ A scenario file exists at {SCENARIO_FILE}, but there is no evaluation results fi
             .replace("{HEAD}", ArchitectureScenarioDevelopmentSteps.quoted(snapshot.check().head()));
     }
 
-    // What the read_scenarios tool tells about the evaluation, by how far it has got; empty before it has begun
+    // What the read_architecture_scenarios tool tells about the evaluation, by how far it has got; empty before it has begun
     static String evaluationGuidance(ArchitectureScenarioFiles files) {
         if (!files.evaluationFileExists()) {
             return "";

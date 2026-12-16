@@ -61,42 +61,42 @@ public class AssociationTool extends AstahToolProvider {
                 "set_init_val_of_asso_end_a",
                 "Set the initial value of the specified association end A (specified by ID), and return the model element of the association end after it is set.",
                 this::setInitialValueOfAssociationEndA,
-                AttributeWithInitialValueDTO.class,
+                AssociationEndWithInitialValueDTO.class,
                 AttributeDTO.class),
             
             ToolSupport.toolDefinitionReturningDto(
                 "set_init_val_of_asso_end_b",
                 "Set the initial value of the specified association end B (specified by ID), and return the model element of the association end after it is set.",
                 this::setInitialValueOfAssociationEndB,
-                AttributeWithInitialValueDTO.class,
+                AssociationEndWithInitialValueDTO.class,
                 AttributeDTO.class),
             
             ToolSupport.toolDefinitionReturningDto(
                 "set_static_of_asso_end_a",
                 "Set the Static of the specified association end A (specified by ID), and return the model element of the association end after it is set.",
                 this::setStaticOfAssociationEndA,
-                AttributeWithStaticDTO.class,
+                AssociationEndWithStaticDTO.class,
                 AttributeDTO.class),
             
             ToolSupport.toolDefinitionReturningDto(
                 "set_static_of_asso_end_b",
                 "Set the Static of the specified association end B (specified by ID), and return the model element of the association end after it is set.",
                 this::setStaticOfAssociationEndB,
-                AttributeWithStaticDTO.class,
+                AssociationEndWithStaticDTO.class,
                 AttributeDTO.class),
             
             ToolSupport.toolDefinitionReturningDto(
                 "set_multiplicity_of_asso_end_a",
                 "Set the upper and lower multiplicity (specified by string) of the specified association end A (specified by ID), and return the model element of the association end after it is set. If there is only one multiplicity, set either the upper or the lower multiplicity, and set the other to an empty string.",
                 this::setMultiplicityOfAssociationEndA,
-                AttributeWithMultiplicityDTO.class,
+                AssociationEndWithMultiplicityDTO.class,
                 AttributeDTO.class),
             
             ToolSupport.toolDefinitionReturningDto(
                 "set_multiplicity_of_asso_end_b",
                 "Set the upper and lower multiplicity (specified by string) of the specified association end B (specified by ID), and return the model element of the association end after it is set. If there is only one multiplicity, set either the upper or the lower multiplicity, and set the other to an empty string.",
                 this::setMultiplicityOfAssociationEndB,
-                AttributeWithMultiplicityDTO.class,
+                AssociationEndWithMultiplicityDTO.class,
                 AttributeDTO.class),
             
             ToolSupport.toolDefinitionReturningDto(
@@ -147,8 +147,8 @@ public class AssociationTool extends AstahToolProvider {
         return AttributeDTOAssembler.toDTO(astahAssociationEndB);
     }
     
-    private AttributeDTO setInitialValueOfAssociationEndA(AttributeWithInitialValueDTO param) throws Exception {
-        IAttribute astahAssociationEndA = astahProToolSupport.getAssociationEnd(param.targetAttributeId(), 0);
+    private AttributeDTO setInitialValueOfAssociationEndA(AssociationEndWithInitialValueDTO param) throws Exception {
+        IAttribute astahAssociationEndA = astahProToolSupport.getAssociationEnd(param.targetAssociationEndId(), 0);
         
         txnAstah.run(() -> {
             astahAssociationEndA.setInitialValue(param.initialValue());
@@ -157,8 +157,8 @@ public class AssociationTool extends AstahToolProvider {
         return AttributeDTOAssembler.toDTO(astahAssociationEndA);
     }
     
-    private AttributeDTO setInitialValueOfAssociationEndB(AttributeWithInitialValueDTO param) throws Exception {
-        IAttribute astahAssociationEndB = astahProToolSupport.getAssociationEnd(param.targetAttributeId(), 1);
+    private AttributeDTO setInitialValueOfAssociationEndB(AssociationEndWithInitialValueDTO param) throws Exception {
+        IAttribute astahAssociationEndB = astahProToolSupport.getAssociationEnd(param.targetAssociationEndId(), 1);
         
         txnAstah.run(() -> {
             astahAssociationEndB.setInitialValue(param.initialValue());
@@ -167,8 +167,8 @@ public class AssociationTool extends AstahToolProvider {
         return AttributeDTOAssembler.toDTO(astahAssociationEndB);
     }
     
-    private AttributeDTO setStaticOfAssociationEndA(AttributeWithStaticDTO param) throws Exception {
-        IAttribute astahAssociationEndA = astahProToolSupport.getAssociationEnd(param.targetAttributeId(), 0);
+    private AttributeDTO setStaticOfAssociationEndA(AssociationEndWithStaticDTO param) throws Exception {
+        IAttribute astahAssociationEndA = astahProToolSupport.getAssociationEnd(param.targetAssociationEndId(), 0);
         
         txnAstah.run(() -> {
             astahAssociationEndA.setStatic(param.isStatic());
@@ -177,8 +177,8 @@ public class AssociationTool extends AstahToolProvider {
         return AttributeDTOAssembler.toDTO(astahAssociationEndA);
     }
     
-    private AttributeDTO setStaticOfAssociationEndB(AttributeWithStaticDTO param) throws Exception {
-        IAttribute astahAssociationEndB = astahProToolSupport.getAssociationEnd(param.targetAttributeId(), 1);
+    private AttributeDTO setStaticOfAssociationEndB(AssociationEndWithStaticDTO param) throws Exception {
+        IAttribute astahAssociationEndB = astahProToolSupport.getAssociationEnd(param.targetAssociationEndId(), 1);
         
         txnAstah.run(() -> {
             astahAssociationEndB.setStatic(param.isStatic());
@@ -187,8 +187,8 @@ public class AssociationTool extends AstahToolProvider {
         return AttributeDTOAssembler.toDTO(astahAssociationEndB);
     }
     
-    private AttributeDTO setMultiplicityOfAssociationEndA(AttributeWithMultiplicityDTO param) throws Exception {
-        IAttribute astahAssociationEndA = astahProToolSupport.getAssociationEnd(param.targetAttributeId(), 0);
+    private AttributeDTO setMultiplicityOfAssociationEndA(AssociationEndWithMultiplicityDTO param) throws Exception {
+        IAttribute astahAssociationEndA = astahProToolSupport.getAssociationEnd(param.targetAssociationEndId(), 0);
         
         String lowerStringMultiplicity = AstahProToolSupport.requireMultiplicityBound(param.lowerMultiplicity());
         String upperStringMultiplicity = AstahProToolSupport.requireMultiplicityBound(param.upperMultiplicity());
@@ -212,8 +212,8 @@ public class AssociationTool extends AstahToolProvider {
         return AttributeDTOAssembler.toDTO(astahAssociationEndA);
     }
     
-    private AttributeDTO setMultiplicityOfAssociationEndB(AttributeWithMultiplicityDTO param) throws Exception {
-        IAttribute astahAssociationEndB = astahProToolSupport.getAssociationEnd(param.targetAttributeId(), 1);
+    private AttributeDTO setMultiplicityOfAssociationEndB(AssociationEndWithMultiplicityDTO param) throws Exception {
+        IAttribute astahAssociationEndB = astahProToolSupport.getAssociationEnd(param.targetAssociationEndId(), 1);
         
         String lowerStringMultiplicity = AstahProToolSupport.requireMultiplicityBound(param.lowerMultiplicity());
         String upperStringMultiplicity = AstahProToolSupport.requireMultiplicityBound(param.upperMultiplicity());

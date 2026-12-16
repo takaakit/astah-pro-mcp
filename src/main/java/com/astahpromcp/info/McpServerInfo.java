@@ -16,6 +16,9 @@ public final class McpServerInfo {
     
     private static final String UNKNOWN = "unknown";
     
+    // The name this MCP server gives itself to the sites it fetches from
+    private static final String PRODUCT_NAME = "astah-pro-mcp";
+    
     // MCP server artifact ID
     public static final String ARTIFACT_ID;
     
@@ -43,6 +46,16 @@ public final class McpServerInfo {
             return Optional.empty();
         }
         return Optional.of(version + "+" + buildTimestamp);
+    }
+    
+    // The User-Agent this MCP server sends when it fetches from the web"
+    public static String userAgent() {
+        return userAgentOf(VERSION);
+    }
+    
+    // Without the version when it is not known, so that a placeholder the build left unreplaced never reaches a site
+    static String userAgentOf(String version) {
+        return isKnown(version) ? PRODUCT_NAME + "/" + version : PRODUCT_NAME;
     }
     
     private static boolean isKnown(String value) {

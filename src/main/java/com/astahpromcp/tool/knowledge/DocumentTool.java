@@ -10,7 +10,9 @@ import com.astahpromcp.tool.knowledge.inputdto.DocumentChunkIndexDTO;
 import com.astahpromcp.tool.knowledge.inputdto.DocumentTypeDTO;
 import com.astahpromcp.tool.knowledge.outputdto.DocumentChunkDTO;
 import com.astahpromcp.tool.knowledge.outputdto.DocumentDTO;
+import io.modelcontextprotocol.spec.McpSchema;
 import lombok.extern.slf4j.Slf4j;
+import org.apache.commons.lang3.tuple.Pair;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -18,6 +20,8 @@ import java.net.http.HttpClient;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Base64;
 import java.util.Collections;
 import java.util.EnumMap;
 import java.util.List;
@@ -41,7 +45,7 @@ public class DocumentTool implements ToolProvider {
     private final Map<DocumentType, KnowledgeToolSupport.ContentCache> contentCaches;
     
     // The load under way of each document. A call that comes while its document is loading waits for that load instead of fetching and converting the document a second time.
-    private final ConcurrentMap<DocumentType, CompletableFuture<DocumentDTO>> loads = new ConcurrentHashMap<>();
+    private final ConcurrentMap<DocumentType, CompletableFuture<KnowledgeToolSupport.Chunk>> loads = new ConcurrentHashMap<>();
     
     private final Path outputDirectory;
     
@@ -76,17 +80,17 @@ public class DocumentTool implements ToolProvider {
     public List<ToolDefinition> createToolDefinitions() {
         try {
             return List.of(
-                ToolSupport.toolDefinitionReturningDto(
+                ToolSupport.toolDefinitionReturningDtoAndContents(
                     "get_info_of_document",
-                    "Return the total number of chunks and the data of the first chunk of the reference document named in 'documentType'. Read the remaining chunks with 'get_chunk_of_document'. The reference documents, and when to read each:\n"
+                    "Return the total number of chunks and the data of the first chunk of the reference document named in 'documentType'. Read the remaining chunks with 'get_chunk_of_document'. Where a chunk shows an image of the document, its text holds the marker '[Image <number>]', and the image itself is returned with the chunk as image content. The reference documents, and when to read each:\n"
                         + ReferenceDocuments.bulletListOfAll(),
                     this::getDocumentInfo,
                     DocumentTypeDTO.class,
                     DocumentDTO.class),
                 
-                ToolSupport.toolDefinitionReturningDto(
+                ToolSupport.toolDefinitionReturningDtoAndContents(
                     "get_chunk_of_document",
-                    "Return the chunk data of the reference document named in 'documentType'. The chunk index must be in the range 0 to totalChunks - 1 (totalChunks is returned by 'get_info_of_document' for the same document, which must be called first); otherwise an error is returned.",
+                    "Return the chunk data of the reference document named in 'documentType'. The chunk index must be in the range 0 to totalChunks - 1 (totalChunks is returned by 'get_info_of_document' for the same document, which must be called first); otherwise an error is returned. Where a chunk shows an image of the document, its text holds the marker '[Image <number>]', and the image itself is returned with the chunk as image content.",
                     this::getDocumentChunk,
                     DocumentChunkIndexDTO.class,
                     DocumentChunkDTO.class)
@@ -97,25 +101,31 @@ public class DocumentTool implements ToolProvider {
         }
     }
     
-    private DocumentDTO getDocumentInfo(DocumentTypeDTO param) throws IOException {
+    private Pair<DocumentDTO, List<McpSchema.Content>> getDocumentInfo(DocumentTypeDTO param) throws IOException {
         DocumentType type = requireDocumentType(param.documentType());
+        KnowledgeToolSupport.Chunk firstChunk = firstChunkOf(type);
+        return Pair.of(new DocumentDTO(firstChunk.totalChunks(), firstChunk.text()), imageContentsOf(firstChunk));
+    }
+    
+    // The first chunk of the document, loading the document when it is not loaded yet
+    private KnowledgeToolSupport.Chunk firstChunkOf(DocumentType type) throws IOException {
         KnowledgeToolSupport.ContentCache contentCache = contentCaches.get(type);
         
-        DocumentDTO cached = contentCache.describe();
-        if (cached != null) {
+        // A loaded document is never unloaded, so it is still loaded when chunk reads it
+        if (contentCache.isLoaded()) {
             log.info("{} already loaded, returning from cache.", type.title());
-            return cached;
+            return contentCache.chunk(0);
         }
         
-        CompletableFuture<DocumentDTO> load = new CompletableFuture<>();
-        CompletableFuture<DocumentDTO> loadUnderWay = loads.putIfAbsent(type, load);
+        CompletableFuture<KnowledgeToolSupport.Chunk> load = new CompletableFuture<>();
+        CompletableFuture<KnowledgeToolSupport.Chunk> loadUnderWay = loads.putIfAbsent(type, load);
         if (loadUnderWay != null) {
             log.info("{} is being loaded by another call; waiting for that load.", type.title());
             return await(loadUnderWay);
         }
         
         try {
-            DocumentDTO loaded = loadIntoCache(type, contentCache);
+            KnowledgeToolSupport.Chunk loaded = loadIntoCache(type, contentCache);
             load.complete(loaded);
             return loaded;
             
@@ -130,16 +140,15 @@ public class DocumentTool implements ToolProvider {
     }
     
     // A load that ended between the look at the cache and the registration of this load has already filled the cache
-    private DocumentDTO loadIntoCache(DocumentType type, KnowledgeToolSupport.ContentCache contentCache) throws IOException {
-        DocumentDTO loaded = contentCache.describe();
-        if (loaded != null) {
-            return loaded;
+    private KnowledgeToolSupport.Chunk loadIntoCache(DocumentType type, KnowledgeToolSupport.ContentCache contentCache) throws IOException {
+        if (!contentCache.isLoaded()) {
+            KnowledgeToolSupport.chunkAndCache(load(type), contentCache);
         }
-        return KnowledgeToolSupport.chunkAndCache(load(type), contentCache);
+        return contentCache.chunk(0);
     }
     
     // Waits for the load of another call and ends as it ended
-    private static DocumentDTO await(CompletableFuture<DocumentDTO> load) throws IOException {
+    private static KnowledgeToolSupport.Chunk await(CompletableFuture<KnowledgeToolSupport.Chunk> load) throws IOException {
         try {
             return load.get();
             
@@ -160,15 +169,25 @@ public class DocumentTool implements ToolProvider {
         }
     }
     
-    private DocumentChunkDTO getDocumentChunk(DocumentChunkIndexDTO param) {
+    private Pair<DocumentChunkDTO, List<McpSchema.Content>> getDocumentChunk(DocumentChunkIndexDTO param) {
         DocumentType type = requireDocumentType(param.documentType());
         KnowledgeToolSupport.ContentCache contentCache = contentCaches.get(type);
         
-        // A loaded document is never unloaded, so it is still loaded when chunkAt reads it
+        // A loaded document is never unloaded, so it is still loaded when chunk reads it
         if (!contentCache.isLoaded()) {
             throw new IllegalStateException("The document '" + type.value() + "' has not been loaded yet. Call 'get_info_of_document' with documentType '" + type.value() + "' first.");
         }
-        return new DocumentChunkDTO(contentCache.chunkAt(param.chunkIndex()));
+        KnowledgeToolSupport.Chunk chunk = contentCache.chunk(param.chunkIndex());
+        return Pair.of(new DocumentChunkDTO(chunk.text()), imageContentsOf(chunk));
+    }
+    
+    // Each image the chunk marks, in the order the chunk first shows its marker, which is how the client tells which marker each image stands for
+    static List<McpSchema.Content> imageContentsOf(KnowledgeToolSupport.Chunk chunk) {
+        List<McpSchema.Content> contents = new ArrayList<>();
+        for (KnowledgeToolSupport.DocumentImage image : chunk.images()) {
+            contents.add(McpSchema.ImageContent.builder(Base64.getEncoder().encodeToString(image.png()), "image/png").build());
+        }
+        return contents;
     }
     
     // A null that the binder lets through for an enum must not reach the cache lookup
@@ -179,15 +198,15 @@ public class DocumentTool implements ToolProvider {
         return type;
     }
     
-    private String load(DocumentType type) throws IOException {
+    private ConvertedDocument load(DocumentType type) throws IOException {
         return switch (type.source()) {
             case DocumentSource.Pdf pdf -> loadPdf(type, pdf);
-            case DocumentSource.WebPages webPages -> loadWebPages(type, webPages);
+            case DocumentSource.WebPages webPages -> ConvertedDocument.textOnly(loadWebPages(type, webPages));
         };
     }
     
-    private String loadPdf(DocumentType type, DocumentSource.Pdf pdf) throws IOException {
-        Optional<String> cached = convertedDocuments.read(pdf);
+    private ConvertedDocument loadPdf(DocumentType type, DocumentSource.Pdf pdf) throws IOException {
+        Optional<ConvertedDocument> cached = convertedDocuments.read(pdf);
         if (cached.isPresent()) {
             log.info("{} read from the converted document cache.", type.title());
             return cached.get();
@@ -196,9 +215,9 @@ public class DocumentTool implements ToolProvider {
         log.info("Loading {} from PDF URL{}.", type.title(), pdf.pages().isEmpty() ? "" : " (pages " + pdf.pageSelection() + ")");
         try {
             byte[] bytes = pdfFetcher.fetch(pdf.url());
-            String markdown = KnowledgeToolSupport.convertPdfToMarkdown(bytes, outputDirectory, pdf.outputBaseName(), pdf.pageSelection());
-            convertedDocuments.write(pdf, markdown);
-            return markdown;
+            ConvertedDocument converted = KnowledgeToolSupport.convertPdf(bytes, outputDirectory, pdf);
+            convertedDocuments.write(pdf, converted);
+            return converted;
             
         } catch (IOException e) {
             log.error("Failed to load {} from URL: {}", type.title(), pdf.url(), e);

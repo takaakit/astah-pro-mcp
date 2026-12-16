@@ -15,7 +15,7 @@ public record ERSubtypeRelationshipDTO(
     @JsonPropertyDescription("Child ER entity")
     NameIdTypeDTO childEREntity,
     
-    @JsonPropertyDescription("Identifier ER attribute. null in case there is none.")
+    @JsonPropertyDescription("Identifier ER attribute. Empty in case there is none.")
     NameIdTypeDTO identifierERAttribute,
     
     @JsonPropertyDescription("Foreign keys")

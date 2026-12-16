@@ -1,7 +1,9 @@
 package com.astahpromcp.tool.knowledge;
 
 import com.astahpromcp.config.McpServerConfig;
+import com.astahpromcp.info.McpServerInfo;
 import com.astahpromcp.tls.emudhra.EmudhraWorkaround;
+import com.astahpromcp.tool.knowledge.document.DocumentSource;
 import com.astahpromcp.tool.knowledge.outputdto.DocumentDTO;
 import com.vladsch.flexmark.html2md.converter.FlexmarkHtmlConverter;
 import com.vladsch.flexmark.util.data.MutableDataSet;
@@ -31,9 +33,14 @@ import java.nio.file.StandardCopyOption;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 @Slf4j
@@ -46,9 +53,20 @@ public class KnowledgeToolSupport {
     private static final int CHUNK_SIZE = MAX_CHUNK_CHARS - CHUNK_OVERLAP_MAX_CHARS; // Characters, before the overlap prefix is added
     private static final int CHUNK_OVERLAP_LINES = 3; // Lines of the previous chunk repeated at the start of the next chunk
     
+    static final int MAX_NOTICE_CHARS = 16384; // Characters 16KB (16 * 1024) that the notice of a document may take up in each chunk
+    
     // Reusable, thread-safe HTML-to-Markdown converter
     private static final FlexmarkHtmlConverter HTML_TO_MARKDOWN_CONVERTER = FlexmarkHtmlConverter.builder(
             new MutableDataSet().set(FlexmarkHtmlConverter.SETEXT_HEADINGS, false)).build();
+    
+    // A Markdown heading line, such as "## 6.6.1 Module": its text is group 1, without the '#' marks around it
+    private static final Pattern MARKDOWN_HEADING = Pattern.compile("^ {0,3}#{1,6}[ \\t]+(.*?)(?:[ \\t]+#+)?[ \\t]*$");
+    
+    // An image link as OpenDataLoader PDF writes it, such as ![](<document_images/imageFile1.png>): its target is group 1 or group 2
+    private static final Pattern MARKDOWN_IMAGE_LINK = Pattern.compile("!\\[[^\\]\\n]*\\]\\((?:<([^>\\n]+)>|([^)\\s]+))\\)");
+    
+    private static final int LEAKED_STREAM_RELEASE_ATTEMPTS = 5; // Garbage collections tried before the temporary PDF is left undeleted
+    private static final long LEAKED_STREAM_RELEASE_WAIT_MILLIS = 100; // Milliseconds waited after each garbage collection
     
     // Creates an HttpClient for fetching knowledge documents, with a bounded connect timeout
     public static HttpClient newHttpClient() {
@@ -64,6 +82,7 @@ public class KnowledgeToolSupport {
     public static InputStream openUrlStream(String urlString) throws IOException {
         URLConnection connection = URI.create(urlString).toURL().openConnection();
         EmudhraWorkaround.apply(connection); // EMUDHRA-WORKAROUND
+        connection.setRequestProperty("User-Agent", McpServerInfo.userAgent());
         connection.setConnectTimeout((int) TimeUnit.SECONDS.toMillis(McpServerConfig.KNOWLEDGE_FETCH_CONNECT_TIMEOUT_SECONDS));
         connection.setReadTimeout((int) TimeUnit.SECONDS.toMillis(McpServerConfig.KNOWLEDGE_FETCH_REQUEST_TIMEOUT_SECONDS));
         return connection.getInputStream();
@@ -75,45 +94,211 @@ public class KnowledgeToolSupport {
     }
     
     // As above, but converts only the pages in pageSelection, such as "145-226,307-354" (physical pages counted from 1).
-    public static synchronized String convertPdfToMarkdown(Path pdfFile, Path outputDirectory, String outputBaseName, String pageSelection) throws IOException {
+    public static String convertPdfToMarkdown(Path pdfFile, Path outputDirectory, String outputBaseName, String pageSelection) throws IOException {
+        return convertPdf(pdfFile, outputDirectory, outputBaseName, pageSelection, Optional.empty(), false, Optional.empty()).markdown();
+    }
+    
+    // Converts the pages the document names, keeps only its section when it names one, keeps its images when it asks for them,
+    // and puts its notice in front of the text when it names the pages of one.
+    public static ConvertedDocument convertPdf(byte[] pdfBytes, Path outputDirectory, DocumentSource.Pdf pdf) throws IOException {
+        Files.createDirectories(outputDirectory);
+        // A name of its own, so that two conversions into the same directory never overwrite or delete each other's PDF
+        Path pdfPath = Files.createTempFile(outputDirectory, pdf.outputBaseName() + "-", ".pdf");
+        try {
+            Files.write(pdfPath, pdfBytes);
+            Optional<NoticeRequest> noticeRequest = pdf.notice().map(notice -> new NoticeRequest(notice, sourceStatementOf(pdf, notice)));
+            return convertPdf(pdfPath, outputDirectory, pdf.outputBaseName(), pdf.pageSelection(), pdf.section(), pdf.images(), noticeRequest);
+        } finally {
+            if (pdf.images()) {
+                deleteFileHeldByALeakedStream(pdfPath);
+            } else {
+                deleteFileQuietly(pdfPath);
+            }
+        }
+    }
+    
+    // Deletes the PDF of a conversion that wrote images
+    private static void deleteFileHeldByALeakedStream(Path file) {
+        IOException lastFailure = null;
+        for (int attempt = 0; attempt <= LEAKED_STREAM_RELEASE_ATTEMPTS; attempt++) {
+            if (attempt > 0) {
+                System.gc();
+                try {
+                    Thread.sleep(LEAKED_STREAM_RELEASE_WAIT_MILLIS);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    break;
+                }
+            }
+            try {
+                Files.deleteIfExists(file);
+                return;
+            } catch (IOException e) {
+                lastFailure = e;
+            }
+        }
+        log.warn("Failed to delete the temporary file {}", file, lastFailure);
+    }
+    
+    // The pages of the notice of a PDF, with the statement of where the text comes from that goes in front of the notice
+    private record NoticeRequest(DocumentSource.Notice notice, String sourceStatement) {
+    }
+    
+    // Names the PDF and the pages the text comes from, so that a reader of any copy can find the document it is a part of
+    private static String sourceStatementOf(DocumentSource.Pdf pdf, DocumentSource.Notice notice) {
+        String pages = pdf.pages().isEmpty() ? "" : " (pages " + pdf.pageSelection() + ")";
+        return "This text is an excerpt" + pages + " of the PDF at " + pdf.url() + ", converted to Markdown" + (pdf.images() ? "" : " without its figures") + "."
+                + " The copyright notice and the permission notice of that PDF, on its pages " + notice.pageSelection() + ", are reproduced below as the PDF states them.";
+    }
+    
+    private static synchronized ConvertedDocument convertPdf(
+            Path pdfFile,
+            Path outputDirectory,
+            String outputBaseName,
+            String pageSelection,
+            Optional<DocumentSource.Section> section,
+            boolean withImages,
+            Optional<NoticeRequest> noticeRequest) throws IOException {
+        
         Files.createDirectories(outputDirectory);
         // The converter writes into a directory of its own, so that it never overwrites <outputBaseName>.md itself, as it would if the PDF were named <outputBaseName>.pdf
         Path conversionDirectory = Files.createTempDirectory(outputDirectory, outputBaseName + "-conversion-");
         try {
-            Config config = new Config();
-            config.setOutputFolder(conversionDirectory.toString());
-            config.setGenerateMarkdown(true);
-            config.setGenerateJSON(false);
-            config.setImageOutput(Config.IMAGE_OUTPUT_OFF);
-            if (!pageSelection.isEmpty()) {
-                config.setPages(pageSelection);
+            // The notice first, so that a PDF whose notice is not where the document says fails before its long text is converted
+            String notice = "";
+            if (noticeRequest.isPresent()) {
+                notice = noticeOf(pdfFile, Files.createDirectories(conversionDirectory.resolve("notice")), noticeRequest.get());
             }
-            OpenDataLoaderPDF.processFile(pdfFile.toString(), config);
+            ConvertedDocument text = extract(pdfFile, Files.createDirectories(conversionDirectory.resolve("text")), pageSelection, section, withImages);
+            ConvertedDocument document = new ConvertedDocument(text.markdown(), text.images(), notice);
 
-            // OpenDataLoader PDF names the output <pdfBaseName>.md
-            String pdfFileName = pdfFile.getFileName().toString();
-            String generatedName = pdfFileName.replaceAll("(?i)\\.pdf$", "") + ".md";
-            Path generatedPath = conversionDirectory.resolve(generatedName);
-            String markdown = unescapeHtmlSpecialChars(Files.readString(generatedPath, StandardCharsets.UTF_8));
-
-            // OpenDataLoader PDF skips selected pages that the PDF does not have without telling, so an empty result is the only sign of a wrong selection
-            if (!pageSelection.isEmpty() && markdown.isBlank()) {
-                throw new IOException("No text was extracted from pages " + pageSelection + " of " + pdfFileName + ". The pages may be beyond the last page of the PDF.");
+            // The images before the Markdown, so that a reader who finds the Markdown also finds the images it marks
+            for (int i = 0; i < document.images().size(); i++) {
+                Files.write(outputDirectory.resolve(outputBaseName + "-image-" + (i + 1) + ".png"), document.images().get(i));
             }
-
-            // Written back so that the saved file holds the same text this method returns, and only then renamed to <outputBaseName>.md, so that a reader of that file never sees half of it
-            Files.writeString(generatedPath, markdown, StandardCharsets.UTF_8);
+            // Written in the conversion directory and only then renamed to <outputBaseName>.md, so that a reader of that file never sees half of it.
+            // The file holds the notice in front of the text, since it is a copy of the document too.
+            Path generatedPath = conversionDirectory.resolve(outputBaseName + ".md");
+            Files.writeString(generatedPath, document.fileText(), StandardCharsets.UTF_8);
             Path outputPath = outputDirectory.resolve(outputBaseName + ".md");
             Files.move(generatedPath, outputPath, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
             log.info("Markdown saved to file: {}", outputPath.toAbsolutePath());
 
-            return markdown;
+            return document;
 
         } finally {
             deleteDirectoryQuietly(conversionDirectory);
         }
     }
 
+    // The notice of the PDF: the statement of where the text comes from, then the text of the pages that hold the notice.
+    private static String noticeOf(Path pdfFile, Path conversionDirectory, NoticeRequest request) throws IOException {
+        DocumentSource.Notice notice = request.notice();
+        String text = extract(pdfFile, conversionDirectory, notice.pageSelection(), Optional.empty(), false).markdown();
+        if (!normalizeSpaces(text).contains(normalizeSpaces(notice.requiredText()))) {
+            throw new IOException("Pages " + notice.pageSelection() + " of " + pdfFile.getFileName() + " do not hold '" + notice.requiredText()
+                    + "', so they are not the copyright notice and permission notice of the document. The pages may be wrong, or the PDF may not be the document.");
+        }
+        return ConvertedDocument.notice(request.sourceStatement(), text);
+    }
+    
+    // The text of the selected pages, only the section of them when one is named, with the images they show when they are asked for
+    private static ConvertedDocument extract(
+            Path pdfFile,
+            Path conversionDirectory,
+            String pageSelection,
+            Optional<DocumentSource.Section> section,
+            boolean withImages) throws IOException {
+        
+        Config config = new Config();
+        config.setOutputFolder(conversionDirectory.toString());
+        config.setGenerateMarkdown(true);
+        config.setGenerateJSON(false);
+        if (withImages) {
+            // Each image is written to a file of its own and linked from the Markdown where it appears
+            config.setImageOutput(Config.IMAGE_OUTPUT_EXTERNAL);
+            config.setImageFormat(Config.IMAGE_FORMAT_PNG);
+        } else {
+            config.setImageOutput(Config.IMAGE_OUTPUT_OFF);
+        }
+        if (!pageSelection.isEmpty()) {
+            config.setPages(pageSelection);
+        }
+        OpenDataLoaderPDF.processFile(pdfFile.toString(), config);
+        
+        // OpenDataLoader PDF names the output <pdfBaseName>.md
+        String pdfFileName = pdfFile.getFileName().toString();
+        String generatedName = pdfFileName.replaceAll("(?i)\\.pdf$", "") + ".md";
+        String markdown = unescapeHtmlSpecialChars(Files.readString(conversionDirectory.resolve(generatedName), StandardCharsets.UTF_8));
+        
+        // OpenDataLoader PDF skips selected pages that the PDF does not have without telling, so an empty result is the only sign of a wrong selection
+        if (!pageSelection.isEmpty() && markdown.isBlank()) {
+            throw new IOException("No text was extracted from pages " + pageSelection + " of " + pdfFileName + ". The pages may be beyond the last page of the PDF.");
+        }
+        
+        // The section first, so that the images outside it are neither read nor numbered
+        if (section.isPresent()) {
+            markdown = sectionOf(markdown, section.get(), pdfFileName);
+        }
+        if (withImages) {
+            return replaceImageLinksWithMarkers(markdown, conversionDirectory);
+        }
+        return ConvertedDocument.textOnly(markdown);
+    }
+    
+    // The lines from the heading the section names first up to, but not including, the heading it names next.
+    static String sectionOf(String markdown, DocumentSource.Section section, String pdfFileName) throws IOException {
+        List<String> lines = markdown.lines().toList();
+        
+        int first = indexOfHeading(lines, section.firstHeading(), 0);
+        if (first < 0) {
+            throw new IOException("The heading '" + section.firstHeading() + "' was not found in the converted pages of " + pdfFileName + ". The pages or the heading may be wrong.");
+        }
+        int next = indexOfHeading(lines, section.nextHeading(), first + 1);
+        if (next < 0) {
+            throw new IOException("The heading '" + section.nextHeading() + "' was not found after the heading '" + section.firstHeading() + "' in the converted pages of " + pdfFileName + ". The pages or the heading may be wrong.");
+        }
+        
+        // LF whatever the OS, so that a document reads, and is chunked, the same everywhere
+        return String.join("\n", lines.subList(first, next)).stripTrailing() + "\n";
+    }
+    
+    // The index of the first line at or after start that is a heading with the given text, or -1 when there is none
+    private static int indexOfHeading(List<String> lines, String headingText, int start) {
+        String wanted = normalizeSpaces(headingText);
+        for (int i = start; i < lines.size(); i++) {
+            Matcher heading = MARKDOWN_HEADING.matcher(lines.get(i));
+            if (heading.matches() && normalizeSpaces(heading.group(1)).equals(wanted)) {
+                return i;
+            }
+        }
+        return -1;
+    }
+    
+    private static String normalizeSpaces(String text) {
+        return text.strip().replaceAll("\\s+", " ");
+    }
+    
+    // Replaces each image link with the marker [Image <number>], numbering the images in the order the text shows them, and reads the image each link names.
+    static ConvertedDocument replaceImageLinksWithMarkers(String markdown, Path conversionDirectory) throws IOException {
+        Path root = conversionDirectory.toAbsolutePath().normalize();
+        List<byte[]> images = new ArrayList<>();
+        StringBuilder text = new StringBuilder();
+        Matcher link = MARKDOWN_IMAGE_LINK.matcher(markdown);
+        while (link.find()) {
+            String target = link.group(1) != null ? link.group(1) : link.group(2);
+            Path image = root.resolve(target).normalize();
+            if (!image.startsWith(root) || !Files.isRegularFile(image)) {
+                throw new IOException("The converted Markdown links an image that the conversion did not write: " + target);
+            }
+            images.add(Files.readAllBytes(image));
+            link.appendReplacement(text, Matcher.quoteReplacement(ConvertedDocument.imageMarker(images.size())));
+        }
+        link.appendTail(text);
+        
+        return new ConvertedDocument(text.toString(), images);
+    }
+    
     // Deletes the directory and everything in it. A failure is logged and not thrown, so that it never hides the outcome of the conversion.
     private static void deleteDirectoryQuietly(Path directory) {
         try (Stream<Path> paths = Files.walk(directory)) {
@@ -232,51 +417,80 @@ public class KnowledgeToolSupport {
         return text.substring(index + 1);
     }
     
-    // A loaded document, held as one immutable list that is replaced as a whole.
+    // An image of a loaded document, with the number of the marker [Image <number>] that stands for it in the text
+    public record DocumentImage(int number, byte[] png) {
+    }
+    
+    // One chunk of a loaded document, with the images whose markers it holds, in the order the chunk first shows them
+    public record Chunk(int totalChunks, String text, List<DocumentImage> images) {
+    }
+    
+    // A loaded document, held as one immutable snapshot that is replaced as a whole.
     public static final class ContentCache {
         
-        private volatile List<String> chunks = List.of();
+        // The chunks and the images of one document, so that a chunk is never read together with the images of another
+        private record Contents(List<String> chunks, List<byte[]> images) {
+        }
+        
+        private volatile Contents contents = new Contents(List.of(), List.of());
         
         // Whether the document has been loaded yet
         public boolean isLoaded() {
-            return !chunks.isEmpty();
+            return !contents.chunks().isEmpty();
         }
         
-        // The shape of the loaded document, or null when nothing is loaded.
-        // Read from a single snapshot, so the count and the first chunk always describe the same document.
-        public DocumentDTO describe() {
-            List<String> snapshot = chunks;
-            if (snapshot.isEmpty()) {
-                return null;
-            }
-            return new DocumentDTO(snapshot.size(), snapshot.get(0));
-        }
-        
-        // One chunk of the loaded document, read from a single snapshot
-        public String chunkAt(int index) {
-            List<String> snapshot = chunks;
-            if (snapshot.isEmpty()) {
+        // One chunk of the loaded document with the images it marks, read from a single snapshot
+        public Chunk chunk(int index) {
+            Contents snapshot = contents;
+            List<String> chunks = snapshot.chunks();
+            if (chunks.isEmpty()) {
                 throw new IllegalStateException("The document has not been loaded yet.");
             }
-            if (index < 0 || index >= snapshot.size()) {
-                throw new IllegalArgumentException("Invalid chunk index: " + index + ". The valid range is 0 to " + (snapshot.size() - 1) + " (totalChunks=" + snapshot.size() + ").");
+            if (index < 0 || index >= chunks.size()) {
+                throw new IllegalArgumentException("Invalid chunk index: " + index + ". The valid range is 0 to " + (chunks.size() - 1) + " (totalChunks=" + chunks.size() + ").");
             }
-            return snapshot.get(index);
+            String text = chunks.get(index);
+            return new Chunk(chunks.size(), text, imagesMarkedIn(text, snapshot.images()));
         }
         
-        private void replace(List<String> newChunks) {
-            chunks = List.copyOf(newChunks);
+        private void replace(List<String> newChunks, List<byte[]> newImages) {
+            contents = new Contents(List.copyOf(newChunks), List.copyOf(newImages));
         }
     }
     
-    // Splits text into overlapping chunks and replaces the contents of contentCache with them.
-    public static DocumentDTO chunkAndCache(String text, ContentCache contentCache) {
-        List<String> chunks = splitTextWithOverlap(text, CHUNK_SIZE, CHUNK_OVERLAP_LINES);
-        if (chunks.isEmpty()) {
-            chunks.add(""); // Ensure there is at least one empty chunk
+    // The images whose markers the text holds, each once, in the order the text first shows them.
+    private static List<DocumentImage> imagesMarkedIn(String text, List<byte[]> images) {
+        if (images.isEmpty()) {
+            return List.of();
         }
         
-        contentCache.replace(chunks);
+        Set<Integer> numbers = new LinkedHashSet<>();
+        Matcher marker = ConvertedDocument.IMAGE_MARKER.matcher(text);
+        while (marker.find()) {
+            int number = Integer.parseInt(marker.group(1));
+            if (number >= 1 && number <= images.size()) {
+                numbers.add(number);
+            }
+        }
+        return numbers.stream()
+                .map(number -> new DocumentImage(number, images.get(number - 1)))
+                .toList();
+    }
+    
+    // Splits the text of the document into overlapping chunks and replaces the contents of contentCache with them and the images of the document.
+    public static DocumentDTO chunkAndCache(ConvertedDocument document, ContentCache contentCache) {
+        int noticeLength = document.noticeLength();
+        if (noticeLength > MAX_NOTICE_CHARS) {
+            throw new IllegalArgumentException("The notice of the document is " + noticeLength + " characters, more than the " + MAX_NOTICE_CHARS + " it may take up in each chunk.");
+        }
+        
+        List<String> texts = splitTextWithOverlap(document.markdown(), CHUNK_SIZE - noticeLength, CHUNK_OVERLAP_LINES);
+        if (texts.isEmpty()) {
+            texts.add(""); // Ensure there is at least one empty chunk
+        }
+        List<String> chunks = texts.stream().map(document::withNotice).toList();
+        
+        contentCache.replace(chunks, document.images());
         
         return new DocumentDTO(chunks.size(), chunks.get(0));
     }
@@ -419,7 +633,8 @@ public class KnowledgeToolSupport {
         
         StringBuilder allTextContent = new StringBuilder();
         for (FetchResult result : results) {
-            allTextContent.append(result.text()).append(System.lineSeparator()).append(System.lineSeparator());
+            // LF whatever the OS, so that a document reads, and is chunked, the same everywhere
+            allTextContent.append(result.text()).append("\n\n");
         }
         
         return allTextContent.toString();

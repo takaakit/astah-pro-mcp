@@ -22,8 +22,10 @@ final class EvaluationFileCheck {
     private static final Pattern COUNTS = Pattern.compile("OK\\s*:\\s*(\\d+)\\s*/\\s*NG\\s*:\\s*(\\d+)\\s*/\\s*NOT[- ]EVALUABLE\\s*:\\s*(\\d+)", Pattern.CASE_INSENSITIVE);
     // An element ID in parentheses, as the tools of this MCP server return it, such as "(44rp-e75a4d1972be7e8157f0837cf6adf774)"
     private static final Pattern ELEMENT_ID = Pattern.compile("\\(([^()\\s]+-[^()\\s]+)\\)");
-    // The ID of a scenario, a decision or an improvement, which is no element ID
-    private static final Pattern OTHER_ID = Pattern.compile("[SDI]-\\d+", Pattern.CASE_INSENSITIVE);
+    // The ID of a scenario, a decision, an improvement or a question of a perspective, which is no element ID
+    private static final Pattern OTHER_ID = Pattern.compile("[SDIP]-\\d+", Pattern.CASE_INSENSITIVE);
+    // An answer under "Answers": the ID of the question of the perspective it answers, and the answer, as in "P-01: LendingDesk (1a2b-...) takes the request"
+    private static final Pattern ANSWER = Pattern.compile("^[*_`]*(P-\\d+)[*_`]*\\s*:[*_`]*\\s*(.*)$", Pattern.CASE_INSENSITIVE);
     // A "- Label: value" item, with the emphasis marks that Markdown may put around the label
     private static final Pattern FIELD = Pattern.compile("^(\\s*)[-*+]\\s+[*_]{0,2}([A-Za-z][A-Za-z ]*?)[*_]{0,2}\\s*:[*_]{0,2}\\s*(.*)$");
     // The scenario or the improvement at the head of a section title, as in "S-01", "S-01: Borrowing" and "I-01: Notify through a gateway"
@@ -49,13 +51,13 @@ final class EvaluationFileCheck {
     private record Row(String verdict) {
     }
 
-    // What is wrong with the files. A file that does not exist is null. The scenario IDs are those of "# Concrete Scenarios"; the improvements need a status only once the evaluation has been handed over, since step 4 fills it in.
-    static List<String> check(String results, String improvements, List<String> scenarioIds, boolean handedOver) {
+    // What is wrong with the files. A file that does not exist is null. The scenarios are those of "# Concrete Scenarios", each with the stakeholder it is reviewed from and the questions of that stakeholder's perspective; the improvements need a status only once the evaluation has been handed over, since step 4 fills it in.
+    static List<String> check(String results, String improvements, List<ScenarioFileCheck.Scenario> scenarios, boolean handedOver) {
         List<String> problems = new ArrayList<>();
         Set<String> ngIds = new LinkedHashSet<>();
 
         if (results != null) {
-            checkResults(results, scenarioIds, ngIds, problems);
+            checkResults(results, scenarios, ngIds, problems);
         }
         if (improvements != null) {
             checkImprovements(improvements, ngIds, handedOver, problems);
@@ -65,16 +67,18 @@ final class EvaluationFileCheck {
         return List.copyOf(problems);
     }
 
-    private static void checkResults(String contents, List<String> scenarioIds, Set<String> ngIds, List<String> problems) {
+    private static void checkResults(String contents, List<ScenarioFileCheck.Scenario> scenarios, Set<String> ngIds, List<String> problems) {
         Sections sections = ScenarioFileCheck.split(lines(contents), 1);
         ScenarioFileCheck.checkRepeatedHeadings(sections, "# ", RESULTS_HEADINGS, problems);
+        Map<String, ScenarioFileCheck.Scenario> scenarioOf = new LinkedHashMap<>();
+        scenarios.forEach(scenario -> scenarioOf.put(scenario.id(), scenario));
 
         Section evaluation = sections.get("evaluation results");
         if (evaluation == null) {
             problems.add("The evaluation results file has no \"# Evaluation Results\" section (step 2 of the evaluation).");
         } else {
-            Map<String, Row> rows = checkTable(evaluation, "# Evaluation Results", scenarioIds, true, "step 2 of the evaluation", problems);
-            List<String> withoutRow = scenarioIds.stream().filter(id -> !rows.containsKey(id)).toList();
+            Map<String, Row> rows = checkTable(evaluation, "# Evaluation Results", scenarioOf, true, "step 2 of the evaluation", problems);
+            List<String> withoutRow = scenarioOf.keySet().stream().filter(id -> !rows.containsKey(id)).toList();
             if (!rows.isEmpty() && !withoutRow.isEmpty()) {
                 problems.add("The table under \"# Evaluation Results\" has no row for these scenarios: " + String.join(", ", withoutRow) + " (step 2 of the evaluation).");
             }
@@ -88,18 +92,18 @@ final class EvaluationFileCheck {
 
         Section reEvaluation = sections.get("re-evaluation results");
         if (reEvaluation != null) {
-            checkTable(reEvaluation, "# Re-evaluation Results", scenarioIds, true, "step 5 of the evaluation", problems);
+            checkTable(reEvaluation, "# Re-evaluation Results", scenarioOf, true, "step 5 of the evaluation", problems);
         }
 
         // The closing writes "No scenario was touched." in place of a table when it maps no scenario again
         Section postEditingCheck = sections.get("post-editing check results");
         if (postEditingCheck != null) {
-            checkTable(postEditingCheck, "# Post-Editing Check Results", scenarioIds, false, "step 3 of the closing", problems);
+            checkTable(postEditingCheck, "# Post-Editing Check Results", scenarioOf, false, "step 3 of the closing", problems);
         }
     }
 
     // The table of a section of results, and the section for each of its scenarios. Returns the rows whose verdicts can be read, by scenario ID.
-    private static Map<String, Row> checkTable(Section section, String heading, List<String> scenarioIds, boolean tableRequired, String step, List<String> problems) {
+    private static Map<String, Row> checkTable(Section section, String heading, Map<String, ScenarioFileCheck.Scenario> scenarioOf, boolean tableRequired, String step, List<String> problems) {
         Map<String, Row> rows = new LinkedHashMap<>();
         List<List<String>> table = beforeSubsections(section.body()).stream()
                 .map(String::trim)
@@ -136,7 +140,7 @@ final class EvaluationFileCheck {
             }
 
             String id = scenarioIdOf(row.get(0));
-            if (!scenarioIds.isEmpty() && !scenarioIds.contains(id)) {
+            if (!scenarioOf.isEmpty() && !scenarioOf.containsKey(id)) {
                 unknown.add(id);
             }
             if (rows.containsKey(id)) {
@@ -172,12 +176,12 @@ final class EvaluationFileCheck {
             problems.add("In the table under \"" + heading + "\", these NG or NOT-EVALUABLE scenarios leave \"Reason or missing information\" empty: " + String.join(", ", withoutReason) + " (" + step + ").");
         }
 
-        checkScenarioSections(section, heading, rows, step, problems);
+        checkScenarioSections(section, heading, rows, scenarioOf, step, problems);
         return rows;
     }
 
-    // The section "## S-01" after the table for each scenario that has a row: its elements, each with its ID, and its mapping
-    private static void checkScenarioSections(Section section, String heading, Map<String, Row> rows, String step, List<String> problems) {
+    // The section "## S-01" after the table for each scenario that has a row: the perspective it was reviewed from, its elements, each with its ID, its mapping, and the answers to the questions of that perspective
+    private static void checkScenarioSections(Section section, String heading, Map<String, Row> rows, Map<String, ScenarioFileCheck.Scenario> scenarioOf, String step, List<String> problems) {
         Sections subsections = ScenarioFileCheck.split(section.body(), 2);
         Map<String, Section> byId = new LinkedHashMap<>();
         Set<String> twice = new LinkedHashSet<>();
@@ -192,15 +196,28 @@ final class EvaluationFileCheck {
         });
 
         List<String> withoutSection = new ArrayList<>();
+        List<String> fromAnotherPerspective = new ArrayList<>();
         List<String> withoutElementIds = new ArrayList<>();
         List<String> withoutMapping = new ArrayList<>();
+        List<String> withoutAnswers = new ArrayList<>();
+        List<String> withUngroundedAnswers = new ArrayList<>();
         rows.forEach((id, row) -> {
             Section subsection = byId.get(id);
             if (subsection == null) {
                 withoutSection.add(id);
                 return;
             }
-            Map<String, String> fields = fields(subsection.body());
+            List<String> body = subsection.body();
+            Map<String, String> fields = fields(body);
+            ScenarioFileCheck.Scenario scenario = scenarioOf.get(id);
+
+            // The perspective is that of the stakeholder the scenario is listed under, whose questions the review answers
+            String perspective = fields.get("perspective");
+            boolean listed = scenario != null && scenario.stakeholder() != null;
+            if (perspective == null || ScenarioFileCheck.isEmptyValue(perspective)
+                    || listed && !ScenarioFileCheck.normalize(perspective).equals(ScenarioFileCheck.normalize(scenario.stakeholder()))) {
+                fromAnotherPerspective.add(listed ? id + " (" + scenario.stakeholder() + ")" : id);
+            }
             String mapping = fields.get("mapping");
             if (mapping == null || ScenarioFileCheck.isEmptyValue(mapping)) {
                 withoutMapping.add(id);
@@ -209,19 +226,53 @@ final class EvaluationFileCheck {
             if (!"NOT-EVALUABLE".equals(row.verdict()) && !hasElementId(fields.get("elements"))) {
                 withoutElementIds.add(id);
             }
+
+            // The answers: one to each question that its stakeholder's perspective under "# Perspectives" asks for its quality attribute, each grounded in the model, unless the architecture says too little about the scenario
+            Map<String, String> answers = new LinkedHashMap<>();
+            for (String item : itemsOf(body, "answers")) {
+                Matcher answer = ANSWER.matcher(item);
+                if (answer.matches()) {
+                    answers.putIfAbsent(answer.group(1).toUpperCase(Locale.ROOT), answer.group(2));
+                }
+            }
+            List<String> unanswered = new ArrayList<>();
+            List<String> ungrounded = new ArrayList<>();
+            for (String question : scenario == null ? List.<String>of() : scenario.questions()) {
+                String answer = answers.get(question);
+                if (answer == null || ScenarioFileCheck.isEmptyValue(answer)) {
+                    unanswered.add(question);
+                } else if (!"NOT-EVALUABLE".equals(row.verdict()) && !hasElementId(answer)) {
+                    ungrounded.add(question);
+                }
+            }
+            if (!unanswered.isEmpty()) {
+                withoutAnswers.add(id + " (" + String.join(", ", unanswered) + ")");
+            }
+            if (!ungrounded.isEmpty()) {
+                withUngroundedAnswers.add(id + " (" + String.join(", ", ungrounded) + ")");
+            }
         });
 
         if (!withoutSection.isEmpty()) {
-            problems.add("Under \"" + heading + "\", these scenarios have a row in the table but no section such as \"## " + withoutSection.get(0) + "\" after it with their \"Elements\" and \"Mapping\": " + String.join(", ", withoutSection) + " (" + step + ").");
+            problems.add("Under \"" + heading + "\", these scenarios have a row in the table but no section such as \"## " + withoutSection.get(0) + "\" after it with their \"Perspective\", \"Elements\", \"Mapping\" and \"Answers\": " + String.join(", ", withoutSection) + " (" + step + ").");
         }
         if (!twice.isEmpty()) {
             problems.add("Under \"" + heading + "\", these scenarios have more than one section: " + String.join(", ", twice) + " (" + step + ").");
+        }
+        if (!fromAnotherPerspective.isEmpty()) {
+            problems.add("Under \"" + heading + "\", \"Perspective\" of these scenarios is missing or is not the stakeholder the scenario is listed under in the scenario file, which is given in parentheses: review each scenario from the perspective of that stakeholder: " + String.join(", ", fromAnotherPerspective) + " (" + step + ").");
         }
         if (!withoutElementIds.isEmpty()) {
             problems.add("Under \"" + heading + "\", \"Elements\" of these scenarios is missing or names no element with its ID in parentheses, such as \"Idle (44rp-...)\": " + String.join(", ", withoutElementIds) + " (" + step + ").");
         }
         if (!withoutMapping.isEmpty()) {
             problems.add("Under \"" + heading + "\", \"Mapping\" of these scenarios is missing or empty: " + String.join(", ", withoutMapping) + " (" + step + ").");
+        }
+        if (!withoutAnswers.isEmpty()) {
+            problems.add("Under \"" + heading + "\", \"Answers\" of these scenarios lacks an answer to the questions given in parentheses, which its stakeholder's perspective under \"# Perspectives\" asks for its quality attribute: " + String.join(", ", withoutAnswers) + " (" + step + ").");
+        }
+        if (!withUngroundedAnswers.isEmpty()) {
+            problems.add("Under \"" + heading + "\", the answers of these scenarios to the questions given in parentheses name no element as Name (ID): " + String.join(", ", withUngroundedAnswers) + " (" + step + ").");
         }
     }
 
@@ -325,6 +376,49 @@ final class EvaluationFileCheck {
         Map<String, String> values = new LinkedHashMap<>();
         fields.forEach((label, value) -> values.put(label, value.toString().trim()));
         return values;
+    }
+
+    // The value of the "- Label: value" item of a list, and each item nested under it, each with the lines that continue it, in order: the answers under "- Answers:", for example. Empty when the list has no such item.
+    private static List<String> itemsOf(List<String> lines, String label) {
+        List<String> items = new ArrayList<>();
+        Integer topIndent = null;
+        Integer nestedIndent = null;
+        boolean inField = false;
+        StringBuilder current = null;
+        for (String line : lines) {
+            Matcher item = ScenarioFileCheck.LIST_ITEM.matcher(line);
+            if (item.matches()) {
+                int indent = ScenarioFileCheck.indentOf(item.group(1));
+                if (topIndent == null) {
+                    topIndent = indent;
+                }
+                if (indent <= topIndent) {
+                    addItem(items, current);
+                    Matcher field = FIELD.matcher(line);
+                    inField = field.matches() && field.group(2).trim().equalsIgnoreCase(label);
+                    current = inField ? new StringBuilder(field.group(3)) : null;
+                    nestedIndent = null;
+                    continue;
+                }
+                if (inField && (nestedIndent == null || indent <= nestedIndent)) {
+                    nestedIndent = indent;
+                    addItem(items, current);
+                    current = new StringBuilder(item.group(2));
+                    continue;
+                }
+            }
+            if (current != null && !line.isBlank()) {
+                current.append(' ').append(line.trim());
+            }
+        }
+        addItem(items, current);
+        return items;
+    }
+
+    private static void addItem(List<String> items, StringBuilder item) {
+        if (item != null && !item.toString().isBlank()) {
+            items.add(item.toString().trim());
+        }
     }
 
     // The lines of a section above its first subsection, where its table is

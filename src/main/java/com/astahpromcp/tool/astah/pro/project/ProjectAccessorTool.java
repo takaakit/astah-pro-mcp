@@ -86,28 +86,28 @@ public class ProjectAccessorTool extends AstahToolProvider {
             
             ToolSupport.toolDefinitionReturningDto(
                 "create_proj",
-                "Create an Astah project (root package), and return the model element of the named element for the project. The project element is the root package.",
+                "Create an Astah project (root package), and return the model element of the named element for the project. The project element is the root package. If the current project has unsaved changes, this tool fails and leaves them as they are; ask the user whether to save them first.",
                 this::createProject,
                 NoInputDTO.class,
                 NamedElementDTO.class),
             
             ToolSupport.toolDefinitionReturningDto(
                 "open_proj",
-                "Open the specified project (specified by the full path of the Astah project file), and return the model element of the named element for the project. The project element is the root package.",
+                "Open the specified project (specified by the absolute path of an existing Astah project file), and return the model element of the named element for the project. The project element is the root package. If the current project has unsaved changes, this tool fails and leaves them as they are; ask the user whether to save them first.",
                 this::openProject,
                 FilePathDTO.class,
                 NamedElementDTO.class),
             
             ToolSupport.toolDefinitionReturningDto(
                 "save_proj",
-                "Save the current project, and return the full path of the Astah project file (e.g., /path/to/project.asta). Note: Save the project using this tool only when the user explicitly instructs you to do so, or when explicitly instructed in Agent Harness.",
+                "Save the current project, and return the full path of the Astah project file (e.g., /path/to/project.asta). This tool fails if the current project has no unsaved changes, has never been saved to a file (use 'save_proj_as' instead), or its file is not writable. Note: Save the project using this tool only when the user explicitly instructs you to do so, or when explicitly instructed in Agent Harness.",
                 this::saveProject,
                 NoInputDTO.class,
                 ProjectPathDTO.class),
             
             ToolSupport.toolDefinitionReturningDto(
                 "save_proj_as",
-                "Save the current project with a new name, and return the full path of the Astah project file (e.g., /path/to/project.asta). Note: Save the project using this tool only when the user explicitly instructs you to do so, or when explicitly instructed in Agent Harness.",
+                "Save the current project to a new file (specified by an absolute path ending with .asta), and return the full path of the Astah project file (e.g., /path/to/project.asta). The file must not exist yet, as this tool never overwrites a file, and its parent folder must exist and be writable. After saving, the new file becomes the current project. Note: Save the project using this tool only when the user explicitly instructs you to do so, or when explicitly instructed in Agent Harness.",
                 this::saveProjectAs,
                 FilePathDTO.class,
                 ProjectPathDTO.class)
@@ -227,9 +227,9 @@ public class ProjectAccessorTool extends AstahToolProvider {
     }
     
     private ProjectPathDTO saveProject(NoInputDTO param) throws Exception {
-        // Check if the current project is created
+        // Check if a project is open
         if (!projectAccessor.hasProject()) {
-            throw new RuntimeException("The current project is not created.");
+            throw new RuntimeException("No project is open in Astah.");
         }
         
         // Check if the current project is modified

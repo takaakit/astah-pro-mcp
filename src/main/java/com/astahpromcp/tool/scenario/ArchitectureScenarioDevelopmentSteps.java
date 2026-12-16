@@ -18,9 +18,9 @@ final class ArchitectureScenarioDevelopmentSteps {
             "Creating or changing models and diagrams at the conceptual level only: a conceptual model of the problem domain, which describes its concepts and their relationships and contains no element of the software, such as a component, an interface or a deployment.");
 
     // What the file names when it is not the work type the tool was given, which bears on whose the file is
-    private static final String WORK_TYPE_MISMATCH = "The file names the type of work \"{NAMED}\", but you called this tool with the work type \"{GIVEN}\". Take that into account when you decide below whose it is. If it is yours, the type it names is the one that counts: the steps below and the evaluation go by it. If that type is not the work you are doing, correct \"Type\" under \"# Work\" first, and then call this tool again.\n\n";
+    static final String WORK_TYPE_MISMATCH = "The file names the type of work \"{NAMED}\", but you called this tool with the work type \"{GIVEN}\". Take that into account when you decide below whose it is. If it is yours, the type it names is the one that counts: the steps below and the evaluation go by it. If that type is not the work you are doing, correct \"Type\" under \"# Work\" first, and then call this tool again.\n\n";
 
-    private static final String DRAW_INSTRUCTION = "Write SVG code for a single illustration that expresses the abstract scenario. Write colors as #RRGGBB. Call the overlay_svg_img_on_dgm_img tool with an empty string as the target diagram ID to see what the SVG code renders to, and revise the code until the image expresses the abstract scenario. Then write the SVG code to the abstract scenario image file.";
+    static final String DRAW_INSTRUCTION = "Write SVG code for a single illustration that expresses the abstract scenario. Write colors as #RRGGBB. Call the overlay_svg_img_on_dgm_img tool with an empty string as the target diagram ID to see what the SVG code renders to, and revise the code until the image expresses the abstract scenario. Then write the SVG code to the abstract scenario image file.";
 
     // What the loaded scenarios are for from here on: the last step when every step is returned, and the last items when the scenarios are fully developed
     private static final List<String> LAST_STEP_SENTENCES = List.of(
@@ -111,7 +111,17 @@ Use the paths exactly as they are given here. Do not reuse a path from earlier i
    > | S-01 | o | - | . |
    > | S-02 | . | o | . |
 
-6. Develop the abstract scenario.
+6. Set the perspective of each stakeholder.
+   The architecture will be evaluated by perspective-based reading: each concrete scenario is reviewed from the perspective of the stakeholder it is listed under. Set those perspectives here, together with the scenarios, so that what the review asks does not come from the architecture it reviews.
+   For each stakeholder, write one or more questions for each of its quality attributes: questions this stakeholder would ask of any architecture for the system. Draw them from the stakeholder's scenarios, "# Work" and "# System of Interest". Ask each so that it applies to every scenario of its stakeholder and quality attribute, not to one alone, and name no element of a model in it.
+   Give each question a serial ID - P-01, P-02, and so on - and the quality attribute it is asked for, and add them to the scenario file under "# Perspectives" in the format below: one entry for each stakeholder, named as under "# Concrete Scenarios".
+
+   > # Perspectives
+   > - <stakeholder>
+   >   - P-01 (<quality attribute of the stakeholder>): <question>
+   >   - P-02 (<quality attribute of the stakeholder>): <question>
+
+7. Develop the abstract scenario.
    Concrete scenarios tend to fix your ideas about the architecture on the particular events they describe. Developing an abstract scenario is how you abstract the scenarios and keep that from happening.
    Referring to all the concrete scenarios, write one abstract scenario that expresses them together, and add it to the scenario file under "# Abstract Scenario" in three parts:
    - "## Summary": one sentence saying what the system of interest guarantees to whom.
@@ -119,19 +129,19 @@ Use the paths exactly as they are given here. Do not reuse a path from earlier i
    - "## Key Quality Attributes": one list item per quality attribute, saying in one sentence what the concrete scenarios for it ask of the system in common, followed by the IDs of those scenarios in parentheses.
    Every concrete scenario ID must appear under "## Key Quality Attributes" at least once. An ID that does not appear means that scenario was lost in the abstraction; revise the abstract scenario until every ID appears.
 
-7. Draw the abstract scenario.
+8. Draw the abstract scenario.
    Expressing again as a picture what the abstract scenario says in words makes you interpret the abstract scenario afresh; that is what this step is for.
    {DRAW_INSTRUCTION}
 
-8. Show the scenarios to the user.
+9. Show the scenarios to the user.
    Tell the user the following, in the language the user uses, and go on without waiting for an answer.
    - The Summary of the abstract scenario.
    - Every concrete scenario, with its ID, its stakeholder and its quality attribute, marking the ones that are assumed.
    - Every entry under "# Trade-off Resolutions" and under "# Unresolved Trade-offs".
    - That {USE_OF_SCENARIOS}, and that the user can correct the scenarios at any time.
-   When the user corrects a scenario, now or later, revise the scenario file, and bring the trade-off matrix, the abstract scenario, the entries under "# Trade-off Resolutions" and the scenario IDs under "# Architecture Decisions" into line with it.
+   When the user corrects a scenario, now or later, revise the scenario file, and bring the trade-off matrix, the abstract scenario, the entries under "# Trade-off Resolutions", the questions under "# Perspectives" and the scenario IDs under "# Architecture Decisions" into line with it.
 
-9. Keep your attention on the scenarios.
+10. Keep your attention on the scenarios.
    Call the read_architecture_scenarios tool to load the abstract scenario and every concrete scenario into your working context. If it reports that the scenario file does not exist, the file is not where these steps say; if it lists problems, the file is not finished. Correct that and call it again.
 {LAST_STEP_BODY}
 """.replace("{PURPOSE}", purpose(workType))

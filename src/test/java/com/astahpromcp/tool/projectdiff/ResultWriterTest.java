@@ -51,7 +51,7 @@ public class ResultWriterTest {
     private DiffResultDTO write(List<ChangeDTO> changes, List<String> warnings) throws Exception {
         Path file = dir.resolve("result.json");
         try (ResultWriter writer = new ResultWriter(file, "d1-abcdef", side("C:/a.asta"), side("C:/b.asta"), warnings, ProjectDiffRunner.NOT_COMPARED)) {
-            writer.begin(new ProjectDiffEngine.Outcome(new SummaryDTO(changes.size(), 0, 0, changes.size(), 0, 0), new NormalizationDTO(1, true, List.of()), List.of()));
+            writer.begin(new ProjectDiffEngine.Outcome(new SummaryDTO(changes.size(), 0, 0, changes.size(), 0, 0), new NormalizationDTO(true, List.of()), List.of()));
             for (ChangeDTO change : changes) {
                 writer.accept(change);
             }

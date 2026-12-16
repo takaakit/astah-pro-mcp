@@ -162,6 +162,11 @@ public class DiagramViewManagerToolWithoutGuiTest {
     
     @Test
     void getSelectedPresentations_ok_returnsWhatTheViewHasSelectedInItsOrder() throws Exception {
+        // Get diagram
+        IDiagram diagram = (IDiagram) TestSupport.instance().getNamedElementByClassAndName(
+            IDiagram.class,
+            "Class Diagram0");
+        
         // Get presentations
         IPresentation foo = TestSupport.instance().getPresentationByTypeAndLabel(
             "Class",
@@ -170,6 +175,7 @@ public class DiagramViewManagerToolWithoutGuiTest {
             "Class",
             "Bar");
         
+        when(diagramViewManager.getCurrentDiagram()).thenReturn(diagram);
         when(diagramViewManager.getSelectedPresentations()).thenReturn(new IPresentation[] { bar, foo });
         
         // ----------------------------------------
@@ -183,6 +189,61 @@ public class DiagramViewManagerToolWithoutGuiTest {
         
         // Check output DTO
         assertEquals(List.of(bar.getID(), foo.getID()), idsOf(outputDTO));
+    }
+    
+    @Test
+    void getSelectedPresentations_ok_leavesOutTheFigureOfAQualifier() throws Exception {
+        // Get diagram
+        IDiagram diagram = (IDiagram) TestSupport.instance().getNamedElementByClassAndName(
+            IDiagram.class,
+            "Class Diagram0");
+        
+        // Get presentations
+        IPresentation foo = TestSupport.instance().getPresentationByTypeAndLabel(
+            "Class",
+            "Foo");
+        IPresentation bar = TestSupport.instance().getPresentationByTypeAndLabel(
+            "Class",
+            "Bar");
+        IPresentation figure = qualifierFigure();
+        
+        when(diagramViewManager.getCurrentDiagram()).thenReturn(diagram);
+        when(diagramViewManager.getSelectedPresentations()).thenReturn(new IPresentation[] { foo, figure, bar });
+        
+        // ----------------------------------------
+        // Call getSelectedPresentations()
+        // ----------------------------------------
+        PresentationListDTO outputDTO = TestSupport.instance().invokeToolMethodReturningDto(
+            getSelectedPresentations,
+            tool,
+            new NoInputDTO(),
+            PresentationListDTO.class);
+        
+        // Check output DTO
+        assertEquals(List.of(foo.getID(), bar.getID()), idsOf(outputDTO));
+    }
+    
+    @Test
+    void getSelectedPresentations_ok_returnsNothingWhenNoDiagramIsOpen() throws Exception {
+        // Get presentation
+        IPresentation foo = TestSupport.instance().getPresentationByTypeAndLabel(
+            "Class",
+            "Foo");
+        
+        when(diagramViewManager.getCurrentDiagram()).thenReturn(null);
+        when(diagramViewManager.getSelectedPresentations()).thenReturn(new IPresentation[] { foo });
+        
+        // ----------------------------------------
+        // Call getSelectedPresentations()
+        // ----------------------------------------
+        PresentationListDTO outputDTO = TestSupport.instance().invokeToolMethodReturningDto(
+            getSelectedPresentations,
+            tool,
+            new NoInputDTO(),
+            PresentationListDTO.class);
+        
+        // Check output DTO
+        assertEquals(List.of(), idsOf(outputDTO));
     }
     
     @Test
@@ -221,6 +282,37 @@ public class DiagramViewManagerToolWithoutGuiTest {
         
         // Check output DTO
         assertEquals(List.of(foo.getID(), bar.getID()), idsOf(outputDTO));
+    }
+    
+    @Test
+    void selectPresentations_ok_leavesOutAFigureThatIsNotOnTheDiagram() throws Exception {
+        // Get diagram
+        IDiagram diagram = (IDiagram) TestSupport.instance().getNamedElementByClassAndName(
+            IDiagram.class,
+            "Class Diagram0");
+        
+        // Get presentation
+        IPresentation foo = TestSupport.instance().getPresentationByTypeAndLabel(
+            "Class",
+            "Foo");
+        IPresentation figure = qualifierFigure();
+        
+        when(diagramViewManager.getCurrentDiagram()).thenReturn(diagram);
+        // Nothing is selected before the call, and Foo and a figure not on the diagram are selected after it
+        when(diagramViewManager.getSelectedPresentations()).thenReturn(new IPresentation[0], new IPresentation[] { foo, figure });
+        
+        // ----------------------------------------
+        // Call selectPresentations()
+        // ----------------------------------------
+        PresentationListDTO outputDTO = TestSupport.instance().invokeToolMethodReturningDto(
+            selectPresentations,
+            tool,
+            new IdListDTO(List.of(new IdDTO(foo.getID()))),
+            PresentationListDTO.class);
+        
+        // Check that the selection was kept, and that only Foo was returned
+        verify(diagramViewManager, never()).unselectAll();
+        assertEquals(List.of(foo.getID()), idsOf(outputDTO));
     }
     
     @Test
@@ -326,6 +418,11 @@ public class DiagramViewManagerToolWithoutGuiTest {
     
     @Test
     void selectAllPresentations_ok_selectsAllInTheViewAndReturnsWhatItSelected() throws Exception {
+        // Get diagram
+        IDiagram diagram = (IDiagram) TestSupport.instance().getNamedElementByClassAndName(
+            IDiagram.class,
+            "Class Diagram0");
+        
         // Get presentations
         IPresentation foo = TestSupport.instance().getPresentationByTypeAndLabel(
             "Class",
@@ -334,6 +431,7 @@ public class DiagramViewManagerToolWithoutGuiTest {
             "Class",
             "Bar");
         
+        when(diagramViewManager.getCurrentDiagram()).thenReturn(diagram);
         when(diagramViewManager.getSelectedPresentations()).thenReturn(new IPresentation[] { foo, bar });
         
         // ----------------------------------------
@@ -349,6 +447,38 @@ public class DiagramViewManagerToolWithoutGuiTest {
         InOrder inOrder = inOrder(diagramViewManager);
         inOrder.verify(diagramViewManager).selectAll();
         inOrder.verify(diagramViewManager).getSelectedPresentations();
+        
+        // Check output DTO
+        assertEquals(List.of(foo.getID(), bar.getID()), idsOf(outputDTO));
+    }
+    
+    @Test
+    void selectAllPresentations_ok_leavesOutTheFigureOfAQualifier() throws Exception {
+        // Get diagram
+        IDiagram diagram = (IDiagram) TestSupport.instance().getNamedElementByClassAndName(
+            IDiagram.class,
+            "Class Diagram0");
+        
+        // Get presentations
+        IPresentation foo = TestSupport.instance().getPresentationByTypeAndLabel(
+            "Class",
+            "Foo");
+        IPresentation bar = TestSupport.instance().getPresentationByTypeAndLabel(
+            "Class",
+            "Bar");
+        IPresentation figure = qualifierFigure();
+        
+        when(diagramViewManager.getCurrentDiagram()).thenReturn(diagram);
+        when(diagramViewManager.getSelectedPresentations()).thenReturn(new IPresentation[] { foo, figure, bar });
+        
+        // ----------------------------------------
+        // Call selectAllPresentations()
+        // ----------------------------------------
+        PresentationListDTO outputDTO = TestSupport.instance().invokeToolMethodReturningDto(
+            selectAllPresentations,
+            tool,
+            new NoInputDTO(),
+            PresentationListDTO.class);
         
         // Check output DTO
         assertEquals(List.of(foo.getID(), bar.getID()), idsOf(outputDTO));
@@ -475,6 +605,16 @@ public class DiagramViewManagerToolWithoutGuiTest {
     
     private static List<String> idsOf(PresentationListDTO outputDTO) {
         return outputDTO.value().stream().map(PresentationDTO::id).toList();
+    }
+    
+    // The figure that selecting all adds for a qualifier: a node with no type, diagram or model
+    private static IPresentation qualifierFigure() {
+        INodePresentation figure = mock(INodePresentation.class);
+        when(figure.getID()).thenReturn("qualifier-figure");
+        when(figure.getType()).thenReturn("");
+        when(figure.getDiagram()).thenReturn(null);
+        when(figure.getModel()).thenReturn(null);
+        return figure;
     }
     
     private static Set<String> presentationIdsOn(IDiagram diagram) throws Exception {

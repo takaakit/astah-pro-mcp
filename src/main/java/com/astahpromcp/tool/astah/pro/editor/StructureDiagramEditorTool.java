@@ -3,6 +3,7 @@ package com.astahpromcp.tool.astah.pro.editor;
 import com.astahpromcp.tool.astah.pro.AstahToolProvider;
 import com.astahpromcp.tool.ToolDefinition;
 import com.astahpromcp.tool.ToolSupport;
+import com.astahpromcp.tool.astah.pro.AstahElementType;
 import com.astahpromcp.tool.astah.pro.AstahProToolSupport;
 import com.astahpromcp.tool.astah.pro.editor.inputdto.NewLinkPresentationDTO;
 import com.astahpromcp.tool.astah.pro.editor.inputdto.NewNestingLinkPresentationDTO;
@@ -13,10 +14,11 @@ import com.astahpromcp.tool.astah.pro.presentation.outputdto.assembler.LinkPrese
 import com.astahpromcp.tool.astah.pro.presentation.outputdto.NodePresentationDTO;
 import com.astahpromcp.tool.astah.pro.presentation.outputdto.assembler.NodePresentationDTOAssembler;
 import com.astahpromcp.tool.astah.pro.TransactionSupport;
+import com.change_vision.jude.api.inf.editor.DiagramEditor;
 import com.change_vision.jude.api.inf.editor.StructureDiagramEditor;
+import com.change_vision.jude.api.inf.exception.InvalidEditingException;
 import com.change_vision.jude.api.inf.model.IDiagram;
 import com.change_vision.jude.api.inf.model.IElement;
-import com.change_vision.jude.api.inf.model.ISequenceDiagram;
 import com.change_vision.jude.api.inf.model.IUseCaseDiagram;
 import com.change_vision.jude.api.inf.presentation.ILinkPresentation;
 import com.change_vision.jude.api.inf.presentation.INodePresentation;
@@ -79,14 +81,7 @@ public class StructureDiagramEditorTool extends AstahToolProvider {
         IElement astahElement = astahProToolSupport.getElement(param.targetElementId());
         IDiagram astahStructureDiagram = astahProToolSupport.getDiagram(param.targetDiagramId());
         
-        StructureDiagramEditor structureDiagramEditor;
-        try {
-            structureDiagramEditor = (StructureDiagramEditor) diagramEditorSupport.getCorrespondingDiagramEditor(astahStructureDiagram, astahElement);
-        } catch (Exception e) {
-            throw new RuntimeException("Failed to get structure diagram editor.", e);
-        }
-        
-        structureDiagramEditor.setDiagram(astahStructureDiagram);
+        StructureDiagramEditor structureDiagramEditor = structureDiagramEditorFor(astahStructureDiagram, astahElement);
         
         INodePresentation astahNodePresentation = txnAstah.call(() -> {
             INodePresentation nodePresentation = structureDiagramEditor.createNodePresentation(
@@ -96,9 +91,8 @@ public class StructureDiagramEditorTool extends AstahToolProvider {
                         param.locationY()));
             Point2D createdAt = nodePresentation.getLocation();
             
-            // Use normal notation (e.g., interfaces as rectangles), except for actors on Use Case or Sequence diagrams.
-            if (astahElement.hasStereotype("actor")
-                && (astahStructureDiagram instanceof IUseCaseDiagram || astahStructureDiagram instanceof ISequenceDiagram)) {
+            // Use normal notation (e.g., interfaces as rectangles), except for actors on Use Case diagrams.
+            if (astahElement.hasStereotype("actor") && astahStructureDiagram instanceof IUseCaseDiagram) {
                 nodePresentation.setProperty(
                     Key.NOTATION_TYPE,
                     Value.NOTATION_TYPE_ICON);
@@ -128,14 +122,7 @@ public class StructureDiagramEditorTool extends AstahToolProvider {
         INodePresentation astahSourceNode = astahProToolSupport.getNodePresentationOnTargetDiagram(param.sourceNodePresentationId(), "source node presentation", astahStructureDiagram);
         INodePresentation astahTargetNode = astahProToolSupport.getNodePresentationOnTargetDiagram(param.targetNodePresentationId(), "target node presentation", astahStructureDiagram);
         
-        StructureDiagramEditor structureDiagramEditor;
-        try {
-            structureDiagramEditor = (StructureDiagramEditor) diagramEditorSupport.getCorrespondingDiagramEditor(astahStructureDiagram, astahElement);
-        } catch (Exception e) {
-            throw new RuntimeException("Failed to get structure diagram editor.", e);
-        }
-        
-        structureDiagramEditor.setDiagram(astahStructureDiagram);
+        StructureDiagramEditor structureDiagramEditor = structureDiagramEditorFor(astahStructureDiagram, astahElement);
         
         ILinkPresentation astahLinkPresentation = txnAstah.call(() -> {
             return structureDiagramEditor.createLinkPresentation(astahElement, astahSourceNode, astahTargetNode);
@@ -153,14 +140,8 @@ public class StructureDiagramEditorTool extends AstahToolProvider {
         INodePresentation astahParentNode = astahProToolSupport.getNodePresentationOnTargetDiagram(param.parentNodePresentationId(), "parent node presentation", astahStructureDiagram);
         INodePresentation astahChildNode = astahProToolSupport.getNodePresentationOnTargetDiagram(param.childNodePresentationId(), "child node presentation", astahStructureDiagram);
         
-        StructureDiagramEditor structureDiagramEditor;
-        try {
-            structureDiagramEditor = (StructureDiagramEditor) diagramEditorSupport.getCorrespondingDiagramEditor(astahStructureDiagram);
-        } catch (Exception e) {
-            throw new RuntimeException("Failed to get structure diagram editor.", e);
-        }
-        
-        structureDiagramEditor.setDiagram(astahStructureDiagram);
+        // A nesting link draws no model element of its own
+        StructureDiagramEditor structureDiagramEditor = structureDiagramEditorFor(astahStructureDiagram, null);
         
         ILinkPresentation astahLinkPresentation = txnAstah.call(() -> {
             return structureDiagramEditor.createContainmentLinkPresentation(astahParentNode, astahChildNode);
@@ -171,5 +152,24 @@ public class StructureDiagramEditorTool extends AstahToolProvider {
         McpSchema.Content thumbnailContent = imageCaptureSupport.createThumbnailContent(param.targetDiagramId());
         
         return Pair.of(dto, List.of(thumbnailContent));
+    }
+    
+    // The editor that draws presentations on the diagram. Only the editors of class, use case, component, deployment, composite structure and requirement diagrams are structure diagram editors, so any other diagram fails with an error naming the tool functions to use instead. astahElement is null when the presentation draws no model element of its own.
+    private StructureDiagramEditor structureDiagramEditorFor(IDiagram astahDiagram, IElement astahElement) throws InvalidEditingException {
+        DiagramEditor diagramEditor;
+        try {
+            diagramEditor = diagramEditorSupport.getCorrespondingDiagramEditor(astahDiagram, astahElement);
+        } catch (Exception e) {
+            throw new RuntimeException("Failed to get structure diagram editor.", e);
+        }
+        
+        if (!(diagramEditor instanceof StructureDiagramEditor structureDiagramEditor)) {
+            throw new IllegalArgumentException(String.format(
+                "The target diagram '%s' (ID: %s, type: %s) is not supported. This tool function draws on class, use case, component, deployment, composite structure, and requirement diagrams only. On other diagrams, use the tool functions for that diagram type, such as 'create_lifeline' and 'create_msg' on a sequence diagram, 'create_state' and 'create_transition' on a state machine diagram, 'create_act' and 'create_flow' on an activity diagram, or 'create_topic' on a mind map.",
+                astahDiagram.getName(), astahDiagram.getId(), AstahElementType.getCorrespondingType(astahDiagram).typeName));
+        }
+        
+        structureDiagramEditor.setDiagram(astahDiagram);
+        return structureDiagramEditor;
     }
 }

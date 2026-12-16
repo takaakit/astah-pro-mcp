@@ -306,7 +306,7 @@ public class ProjectInfoTool extends AstahToolProvider {
                                 associationTargets.add(NameIdTypeDTOAssembler.toDTO((INamedElement) astahAttribute.getAssociation().getMemberEnds()[0].getOwner()));
                             }
                         
-                        // One of the navigabilities is specified
+                        // At least one of the navigabilities is specified
                         } else {
                             
                             if (astahAttribute.getAssociation().getMemberEnds()[0].getOwner() == astahTargetClass
@@ -399,7 +399,7 @@ public class ProjectInfoTool extends AstahToolProvider {
                                 associationSources.add(NameIdTypeDTOAssembler.toDTO(astahClass));
                             }
                         
-                        // One of the navigabilities is specified
+                        // At least one of the navigabilities is specified
                         } else {
                             
                             if (astahAttribute.getAssociation().getMemberEnds()[0].getOwner() == astahTargetClass

@@ -349,6 +349,43 @@ public class ActivityDiagramEditorToolTest {
     }
     
     @Test
+    void createActivityParameterNode_ok_emptyName() throws Exception {
+        // Get activity diagram
+        IActivityDiagram activityDiagram = (IActivityDiagram) TestSupport.instance().getNamedElementByClassAndName(
+            IActivityDiagram.class,
+            "Activity Diagram0");
+        
+        // Get class
+        IClass class_ = (IClass) TestSupport.instance().getNamedElementByClassAndName(
+            IClass.class,
+            "Foo");
+        
+        // Create input DTO
+        NewActivityParameterNodeDTO inputDTO = new NewActivityParameterNodeDTO(
+            activityDiagram.getId(),
+            class_.getId(),
+            "",
+            130,
+            230);
+        
+        // ----------------------------------------
+        // Call createActivityParameterNode()
+        // ----------------------------------------
+        NodePresentationDTO outputDTO = TestSupport.instance().invokeToolMethodReturningDtoAndContents(
+            createActivityParameterNode,
+            tool,
+            inputDTO,
+            NodePresentationDTO.class);
+        
+        // Check output DTO
+        assertNotNull(outputDTO);
+        
+        // Check that the activity parameter node is created without a name and is shown by its base class only
+        assertEquals("", outputDTO.presentation().correspondingModelElement().name());
+        assertEquals(" : Foo", outputDTO.presentation().label());
+    }
+    
+    @Test
     void createCallBehaviorAction_ok() throws Exception {
         // Get activity diagram
         IActivityDiagram activityDiagram = (IActivityDiagram) TestSupport.instance().getNamedElementByClassAndName(
@@ -725,6 +762,43 @@ public class ActivityDiagramEditorToolTest {
         // Check output DTO
         assertNotNull(outputDTO);
         assertEquals("overdueDays : int", outputDTO.presentation().label());
+    }
+    
+    @Test
+    void createObjectNode_ok_emptyName() throws Exception {
+        // Get activity diagram
+        IActivityDiagram activityDiagram = (IActivityDiagram) TestSupport.instance().getNamedElementByClassAndName(
+            IActivityDiagram.class,
+            "Activity Diagram0");
+        
+        // Get class
+        IClass class_ = (IClass) TestSupport.instance().getNamedElementByClassAndName(
+            IClass.class,
+            "Foo");
+        
+        // Create input DTO
+        NewObjectNodeDTO inputDTO = new NewObjectNodeDTO(
+            activityDiagram.getId(),
+            class_.getId(),
+            "",
+            240,
+            340);
+        
+        // ----------------------------------------
+        // Call createObjectNode()
+        // ----------------------------------------
+        NodePresentationDTO outputDTO = TestSupport.instance().invokeToolMethodReturningDtoAndContents(
+            createObjectNode,
+            tool,
+            inputDTO,
+            NodePresentationDTO.class);
+        
+        // Check output DTO
+        assertNotNull(outputDTO);
+        
+        // Check that the object node is created without a name and is shown by its base class only
+        assertEquals("", outputDTO.presentation().correspondingModelElement().name());
+        assertEquals(" : Foo", outputDTO.presentation().label());
     }
     
     @Disabled
@@ -1142,6 +1216,50 @@ public class ActivityDiagramEditorToolTest {
         
         // Check output DTO
         assertNotNull(outputDTO);
+    }
+    
+    @Test
+    void createPin_ok_emptyName() throws Exception {
+        // Get activity diagram
+        IActivityDiagram activityDiagram = (IActivityDiagram) TestSupport.instance().getNamedElementByClassAndName(
+            IActivityDiagram.class,
+            "Activity Diagram0");
+        
+        // Get class
+        IClass class_ = (IClass) TestSupport.instance().getNamedElementByClassAndName(
+            IClass.class,
+            "Foo");
+        
+        // Get parent action
+        INodePresentation parentAction = (INodePresentation) TestSupport.instance().getPresentationByTypeAndLabel(
+            "Action",
+            "Action0");
+        
+        // Create input DTO
+        NewPinWithBaseClassAndParentActionDTO inputDTO = new NewPinWithBaseClassAndParentActionDTO(
+            activityDiagram.getId(),
+            class_.getId(),
+            parentAction.getID(),
+            "",
+            true,
+            250,
+            350);
+        
+        // ----------------------------------------
+        // Call createPin()
+        // ----------------------------------------
+        NodePresentationDTO outputDTO = TestSupport.instance().invokeToolMethodReturningDtoAndContents(
+            createPin,
+            tool,
+            inputDTO,
+            NodePresentationDTO.class);
+        
+        // Check output DTO
+        assertNotNull(outputDTO);
+        
+        // Check that the pin is created without a name and is shown by its base class only
+        assertEquals("", outputDTO.presentation().correspondingModelElement().name());
+        assertEquals(" : Foo", outputDTO.presentation().label());
     }
     
     @Test

@@ -68,7 +68,7 @@ public class DiagramEditorSupport {
         // Walk through the supported diagram types in order
         for (DiagramEditorType editorType : DiagramEditorType.values()) {
             // Check whether this diagram is supported by the current editor type
-            // Example: when diagram is UMLClassDiagram, verify editorType.diagramInterface is IUMLClassDiagram
+            // Example: when the diagram is a class diagram, IClassDiagram (the diagramInterface of CLASS_DIAGRAM) is assignable from its class
             if (editorType.diagramInterface.isAssignableFrom(diagram.getClass())) {
                 requiredEditorClass = editorType.diagramEditor;
                 break;
@@ -93,6 +93,14 @@ public class DiagramEditorSupport {
         }
         
         return getCorrespondingDiagramEditor(diagram);
+    }
+    
+    // The editor that places notes and note anchors on the diagram. The editor of a mind map places neither, but Astah places a note on a mind map with the class diagram editor (the activity diagram editor refuses a mind map).
+    public BasicDiagramEditor getNoteEditor(IDiagram diagram) {
+        if (getCorrespondingDiagramEditor(diagram) instanceof BasicDiagramEditor basicDiagramEditor) {
+            return basicDiagramEditor;
+        }
+        return (BasicDiagramEditor) findDiagramEditor(ClassDiagramEditor.class);
     }
     
     private DiagramEditor findDiagramEditor(Class<? extends DiagramEditor> requiredEditorClass) {

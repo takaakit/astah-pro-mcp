@@ -71,6 +71,9 @@ public final class McpServerConfig {
     // Grace period after a user approval during which further initialize requests from the same User-Agent are approved automatically without a dialog.
     public static final long APPROVAL_GRACE_PERIOD_MS = 30_000;
     
+    // Time the approval dialog stays open after it is answered, so that a person can see it was answered even when a program answered it at once.
+    public static final int APPROVAL_DIALOG_CLOSE_DELAY_MS = 300;
+    
     // Maximum rate of initialize requests one port lets through, counting every client together.
     public static final int MCP_INITIALIZE_RATE_PER_MINUTE = 32;
     

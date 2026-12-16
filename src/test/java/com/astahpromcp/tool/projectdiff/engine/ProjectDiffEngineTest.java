@@ -193,6 +193,98 @@ public class ProjectDiffEngineTest {
         assertEquals(1, count(run, "diagramUpdatedVersion"));
     }
     
+    // The lines of an ER relationship, an ER subtype relationship, a mind map and an association, each with its name label
+    private static final String LINES = """
+            <JUDE:Diagram xmi.id="d2" name="ERDiagram1" typeInfo="ER Diagram">
+              <JUDE:Diagram.presentations>
+                <JUDE:ERRelationshipPresentation xmi.id="erp1" depth="0">
+                  <JUDE:PathPresentation.namePresentation>
+                    <JUDE:LabelPresentation xmi.id="erl1" label="places" width="34.6875" visibility="false">
+                      <JUDE:JomtPresentation.location><XMI.field>247.65625</XMI.field><XMI.field>74.546875</XMI.field></JUDE:JomtPresentation.location>
+                      <JUDE:JomtPresentation.compositeParent><JUDE:UPresentation xmi.idref="erp1"/></JUDE:JomtPresentation.compositeParent>
+                    </JUDE:LabelPresentation>
+                  </JUDE:PathPresentation.namePresentation>
+                </JUDE:ERRelationshipPresentation>
+                <JUDE:ERSubtypeRelationshipPresentation xmi.id="esp1" depth="0">
+                  <JUDE:PathPresentation.namePresentation>
+                    <JUDE:LabelPresentation xmi.id="esl1" label="vip" width="15.33984375" visibility="true">
+                      <JUDE:JomtPresentation.location><XMI.field>62.16015625</XMI.field><XMI.field>176.046875</XMI.field></JUDE:JomtPresentation.location>
+                      <JUDE:JomtPresentation.compositeParent><JUDE:UPresentation xmi.idref="esp1"/></JUDE:JomtPresentation.compositeParent>
+                    </JUDE:LabelPresentation>
+                  </JUDE:PathPresentation.namePresentation>
+                </JUDE:ERSubtypeRelationshipPresentation>
+              </JUDE:Diagram.presentations>
+            </JUDE:Diagram>
+            <JUDE:Diagram xmi.id="d3" name="Ideas" typeInfo="MindMap Diagram">
+              <JUDE:Diagram.presentations>
+                <JUDE:MMEdgePresentation xmi.id="mme1" depth="0">
+                  <JUDE:PathPresentation.namePresentation>
+                    <JUDE:LabelPresentation xmi.id="mml1" label="" width="0.0"/>
+                  </JUDE:PathPresentation.namePresentation>
+                </JUDE:MMEdgePresentation>
+              </JUDE:Diagram.presentations>
+            </JUDE:Diagram>
+            <JUDE:Diagram xmi.id="d4" name="Associations" typeInfo="Class Diagram">
+              <JUDE:Diagram.presentations>
+                <JUDE:AssociationPresentation xmi.id="asp1" depth="0">
+                  <JUDE:PathPresentation.namePresentation>
+                    <JUDE:LabelPresentation xmi.id="asl1" label="owns" width="30.0"/>
+                  </JUDE:PathPresentation.namePresentation>
+                </JUDE:AssociationPresentation>
+              </JUDE:Diagram.presentations>
+            </JUDE:Diagram>
+            """;
+    
+    // Each load of a file saved without the labels of its ER lines makes them anew under new IDs
+    @Test
+    void compare_ok_matchesTheNameLabelsOfERLinesMadeAnewWithNewIds() throws Exception {
+        String base = BASE + LINES;
+        
+        Run run = compare(base, base.replace("\"erl1\"", "\"erl9\"").replace("\"esl1\"", "\"esl9\""));
+        
+        assertTrue(run.changes().isEmpty(), () -> run.changes().toString());
+        assertEquals(2, count(run, "erRelationshipNameLabel"));
+        assertEquals(0, count(run, "mindMapEdgeLabel"));
+    }
+    
+    @Test
+    void compare_ok_reportsAnERLineLabelMadeAnewWithAnotherNameAsModified() throws Exception {
+        String base = BASE + LINES;
+        
+        ChangeDTO change = only(compare(base, base.replace("\"erl1\"", "\"erl9\"").replace("label=\"places\"", "label=\"buys\"")));
+        
+        assertEquals(ChangeKind.MODIFIED, change.kind());
+        assertEquals("JUDE:LabelPresentation", change.type());
+        assertEquals("erl9", change.xmiId());
+        assertEquals("erl1", change.baseXmiId());
+        assertEquals("places", property(change, "@label").before());
+        assertEquals("buys", property(change, "@label").after());
+    }
+    
+    @Test
+    void compare_ok_matchesTheNameLabelOfAMindMapLineMadeAnewWithANewId() throws Exception {
+        String base = BASE + LINES;
+        
+        Run run = compare(base, base.replace("\"mml1\"", "\"mml9\""));
+        
+        assertTrue(run.changes().isEmpty(), () -> run.changes().toString());
+        assertEquals(1, count(run, "mindMapEdgeLabel"));
+        assertEquals(0, count(run, "erRelationshipNameLabel"));
+    }
+    
+    // Only the lines known to get new labels on each load are matched
+    @Test
+    void compare_ok_keepsTheNameLabelOfAnotherLineUnderANewIdAsRemovedAndAdded() throws Exception {
+        String base = BASE + LINES;
+        
+        Run run = compare(base, base.replace("\"asl1\"", "\"asl9\""));
+        
+        assertEquals(List.of("asl9", "asl1"), run.changes().stream().map(ChangeDTO::xmiId).toList());
+        assertEquals(List.of(ChangeKind.ADDED, ChangeKind.REMOVED), run.changes().stream().map(ChangeDTO::kind).toList());
+        assertEquals(0, count(run, "erRelationshipNameLabel"));
+        assertEquals(0, count(run, "mindMapEdgeLabel"));
+    }
+    
     @Test
     void compare_ok_reportsARecreatedMultiplicityWithAnotherValueAsModified() throws Exception {
         String target = BASE.replace("\"m1\"", "\"m9\"").replace("\"r1\"", "\"r9\"").replace("upperValue=\"*\"", "upperValue=\"1\"");

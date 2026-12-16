@@ -9,7 +9,7 @@ public record NewActivityParameterNodeDTO(
     @JsonPropertyDescription("Base class identifier")
     String baseClassId,
     
-    @JsonPropertyDescription("New activity parameter node name. An empty string is not allowed as a node name.")
+    @JsonPropertyDescription("New activity parameter node name. Set this to an empty string when the activity parameter node has no name.")
     String newActivityParameterNodeName,
     
     @JsonPropertyDescription("Location X coordinate. The node is snapped from this point onto the nearest edge of the diagram frame.")

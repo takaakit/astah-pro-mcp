@@ -78,6 +78,19 @@ public class DocumentToolTest {
     }
     
     @Test
+    void createToolDefinitions_ok_nameTheMarkerAChunkHoldsForAnImage() {
+        // The marker the text of a chunk holds, with its number left open as the descriptions write it
+        String marker = ConvertedDocument.imageMarker(1).replace("1", "<number>");
+
+        DocumentTool tool = tool();
+        for (String name : List.of("get_info_of_document", "get_chunk_of_document")) {
+            String description = definition(tool, name).toolSchema().description();
+
+            assertTrue(description.contains("'" + marker + "'"), name + ": " + description);
+        }
+    }
+    
+    @Test
     void getDocumentChunk_ng_asksForTheInfoToolFunctionFirst() {
         McpSchema.CallToolResult result = call(definition(tool(), "get_chunk_of_document"), Map.of("documentType", "ocl_spec", "chunkIndex", 0));
         
@@ -92,6 +105,19 @@ public class DocumentToolTest {
         McpSchema.CallToolResult result = call(definition(tool(), "get_info_of_document"), Map.of("documentType", "no_such_document"));
         
         assertTrue(Boolean.TRUE.equals(result.isError()), String.valueOf(result.content()));
+    }
+    
+    @Test
+    void imageContentsOf_ok_returnsOnlyTheImagesInTheOrderOfTheChunk() {
+        KnowledgeToolSupport.Chunk chunk = new KnowledgeToolSupport.Chunk(1, "[Image 1] [Image 2]", List.of(
+                new KnowledgeToolSupport.DocumentImage(1, new byte[] {1, 2, 3}),
+                new KnowledgeToolSupport.DocumentImage(2, new byte[] {4, 5})));
+        
+        List<McpSchema.Content> contents = DocumentTool.imageContentsOf(chunk);
+        
+        assertEquals(List.of(
+                McpSchema.ImageContent.builder("AQID", "image/png").build(),
+                McpSchema.ImageContent.builder("BAU=", "image/png").build()), contents);
     }
     
     @Test

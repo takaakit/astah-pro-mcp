@@ -65,7 +65,7 @@ public class AttributeTool extends AstahToolProvider {
             
             ToolSupport.toolDefinitionReturningDto(
                 "set_type_expression_of_attr",
-                "Set the type expression (specified by string) of the specified attribute (specified by ID), and return the model element of the attribute after it is set. Use this tool function to set a primitive type for an attribute only when you want to set a Java or C++ primitive type. If it is not a primitive type, obtain or create the type and then set it to the attribute type. For example, 'int' and 'string' are primitive types, whereas 'Integer', 'String' and 'List<int>' require creating a type with that exact name before they can be used. An association end, including a part, cannot be specified.",
+                "Set the type expression (specified by string) of the specified attribute (specified by ID), and return the model element of the attribute after it is set. If it is not a primitive type, obtain or create the type and then set it to the attribute type. For example, 'int' and 'string' are primitive types, whereas 'Integer', 'String' and 'List<int>' require creating a type with that exact name before they can be used. An association end, including a part, cannot be specified.",
                 this::setTypeExpression,
                 AttributeWithTypeExpressionDTO.class,
                 AttributeDTO.class),

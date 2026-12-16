@@ -73,7 +73,7 @@ public class ProjectDiffJobsTest {
         Files.createDirectories(job.directory());
         jobs.submit(job, () -> {
             try (ResultWriter writer = new ResultWriter(ProjectDiffStore.resultOf(job.directory()), job.diffId(), side("a"), side("b"), List.of(), ProjectDiffRunner.NOT_COMPARED)) {
-                writer.begin(new ProjectDiffEngine.Outcome(SummaryDTO.empty(), new NormalizationDTO(1, true, List.of()), List.of()));
+                writer.begin(new ProjectDiffEngine.Outcome(SummaryDTO.empty(), new NormalizationDTO(true, List.of()), List.of()));
                 writer.finish();
                 job.complete(writer.header(), expiresAt);
             } catch (IOException e) {

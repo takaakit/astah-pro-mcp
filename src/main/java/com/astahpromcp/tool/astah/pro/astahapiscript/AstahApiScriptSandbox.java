@@ -1,5 +1,6 @@
 package com.astahpromcp.tool.astah.pro.astahapiscript;
 
+import com.astahpromcp.tool.common.NashornHardening;
 import org.openjdk.nashorn.api.scripting.ClassFilter;
 import org.openjdk.nashorn.api.scripting.NashornScriptEngineFactory;
 
@@ -42,47 +43,9 @@ final class AstahApiScriptSandbox {
     static final ClassFilter CLASS_FILTER = className -> !EXCLUDED_API_CLASSES.contains(className)
             && (className.startsWith(AstahApiScriptMemberPolicy.API_PACKAGE) || ALLOWED_JAVA_CLASSES.contains(className));
     
-    // Removes the globals a script could escape through, before any script runs.
-    private static final String HARDENING_BOOTSTRAP = """
-            (function (global) {
-                "use strict";
-                var denied = [
-                    "exit", "quit", "load", "loadWithNewGlobal", "readFully",
-                    "engine", "context",
-                    "__noSuchProperty__"
-                ];
-                
-                function neutralize(owner, name) {
-                    try { delete owner[name]; } catch (ignored) {}
-                    try {
-                        Object.defineProperty(owner, name, {
-                            value: undefined,
-                            writable: false,
-                            configurable: false,
-                            enumerable: false
-                        });
-                    } catch (ignored) {}
-                }
-                
-                for (var i = 0; i < denied.length; i++) {
-                    neutralize(global, denied[i]);
-                }
-                neutralize(Object, "bindProperties");
-                
-                var survivors = [];
-                for (var j = 0; j < denied.length; j++) {
-                    if (typeof global[denied[j]] !== "undefined") {
-                        survivors.push(denied[j]);
-                    }
-                }
-                if (typeof Object.bindProperties !== "undefined") {
-                    survivors.push("Object.bindProperties");
-                }
-                if (survivors.length > 0) {
-                    throw new Error("Failed to neutralize globals: " + survivors.join(", "));
-                }
-            })(this);
-            """;
+    // Removes the globals a script could escape through, before any script runs. Java.type() stays: the ClassFilter decides
+    // what it reaches.
+    static final NashornHardening HARDENING = NashornHardening.alsoDenying();
     
     private static final String LINKER_SERVICE_FILE = "META-INF/services/jdk.dynalink.linker.GuardingDynamicLinkerExporter";
     private static final String LINKER_SERVICE_RESOURCE = "/astah-api-script-sandbox/jdk.dynalink.linker.GuardingDynamicLinkerExporter";
@@ -101,7 +64,7 @@ final class AstahApiScriptSandbox {
         }
         
         ScriptEngine engine = new NashornScriptEngineFactory().getScriptEngine(new String[0], LINKER_LOADER, CLASS_FILTER);
-        engine.eval(HARDENING_BOOTSTRAP);
+        HARDENING.applyTo(engine);
         return engine;
     }
     

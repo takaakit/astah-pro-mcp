@@ -844,6 +844,48 @@ public class BasicModelEditorToolTest {
     }
     
     @Test
+    void createQualifier_ng_ordinaryAttributeOrPort() throws Exception {
+        // An ordinary attribute and a port are attributes too, but belong to no association
+        IAttribute[] notEnds = new TransactionSupport(projectAccessor.getTransactionManager()).call(() -> {
+            BasicModelEditor basicModelEditor = projectAccessor.getModelEditorFactory().getBasicModelEditor();
+            IClass owner = basicModelEditor.createClass(projectAccessor.getProject(), "QualifierOwner");
+            return new IAttribute[] {
+                basicModelEditor.createAttribute(owner, "plainAttribute", "int"),
+                basicModelEditor.createPort(owner, "plainPort")
+            };
+        });
+        
+        // Get qualifier type
+        IClass qualifierType = (IClass) TestSupport.instance().getNamedElementByClassAndName(
+            IClass.class,
+            "Integer");
+        
+        for (IAttribute notEnd : notEnds) {
+            int qualifiersBefore = notEnd.getQualifiers().length;
+            
+            // ----------------------------------------
+            // Call createQualifier()
+            // ----------------------------------------
+            Exception exception = assertThrows(Exception.class, () -> {
+                TestSupport.instance().invokeToolMethodReturningDto(
+                    createQualifier,
+                    tool,
+                    new NewQualifierToAssociationEndDTO(notEnd.getId(), qualifierType.getId(), "testQualifier"),
+                    AttributeDTO.class);
+            });
+            
+            // Check exception
+            assertInstanceOf(IllegalArgumentException.class, exception.getCause());
+            String message = exception.getCause().getMessage();
+            assertTrue(message.contains("not an end of an association"), message);
+            assertTrue(message.contains("get_asso_info"), message);
+            
+            // Check no qualifier is created
+            assertEquals(qualifiersBefore, notEnd.getQualifiers().length);
+        }
+    }
+    
+    @Test
     void createTaggedValue_ok() throws Exception {
         // Get element
         INamedElement namedElement = TestSupport.instance().getNamedElementByClassAndName(

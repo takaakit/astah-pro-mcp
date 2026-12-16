@@ -1,7 +1,6 @@
 package com.astahpromcp.tool.projectdiff;
 
 import com.astahpromcp.config.McpServerConfig;
-import com.astahpromcp.tool.projectdiff.engine.NormalizationRule;
 import com.astahpromcp.tool.projectdiff.export.ProcessLauncher;
 import com.astahpromcp.tool.projectdiff.outputdto.DiffFailureDTO;
 import com.astahpromcp.tool.projectdiff.outputdto.DiffResultDTO;
@@ -436,7 +435,7 @@ public final class ProjectDiffJobs implements ProcessLauncher {
     
     // The answer about a comparison that has no result to read pages of, because it is still running or has failed
     private static DiffResultDTO withoutResult(ProjectDiffJob job, DiffStatus status, String expiresAt, DiffFailureDTO failure) {
-        NormalizationDTO noNormalization = new NormalizationDTO(NormalizationRule.VERSION, false, List.of());
+        NormalizationDTO noNormalization = new NormalizationDTO(false, List.of());
         return DiffResultDTO.withoutPage(job.diffId(), status, expiresAt, failure, orEmpty(job.base()), orEmpty(job.target()),
                 noNormalization, List.of(), ProjectDiffRunner.NOT_COMPARED, SummaryDTO.empty(), "");
     }

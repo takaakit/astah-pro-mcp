@@ -113,7 +113,7 @@ tools.set_name({ targetNamedElementId: cashCartridgePartId, name: 'cashCartridge
 tools.set_name({ targetNamedElementId: controllerPartId, name: 'controller' });
 
 tools.set_multiplicity_of_asso_end_b({
-    targetAttributeId: cashCartridgePartId,
+    targetAssociationEndId: cashCartridgePartId,
     lowerMultiplicity: '1',
     upperMultiplicity: '4'
 });

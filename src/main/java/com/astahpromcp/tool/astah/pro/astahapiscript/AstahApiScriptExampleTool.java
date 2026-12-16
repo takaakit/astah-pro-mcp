@@ -71,7 +71,7 @@ A transaction the script leaves open is aborted when the run ends, which discard
 
 A run that has not finished after %d seconds is reported as timed out, and Astah stays blocked until the script stops. Keep scripts short and never run one that blocks or loops indefinitely.
 
-NEVER save the Astah project from a script unless the user explicitly instructs you to do so.
+To save the project, call 'save_proj' or 'save_proj_as' instead of a script, and only as their descriptions allow.
 
 For the classes and methods of the Astah API, refer to the JavaDoc:
   https://members.change-vision.com/javadoc/astah-api/latest/api/en/doc/javadoc/index-all.html

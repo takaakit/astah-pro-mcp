@@ -54,13 +54,14 @@ public enum DocumentType {
             new DocumentSource.Pdf(
                 "https://www.domainlanguage.com/wp-content/uploads/2016/05/DDD_Reference_2015-03.pdf",
                 "ddd_reference_2015_03",
-                List.of(new DocumentSource.PageRange(6, 59)))),
+                List.of(new DocumentSource.PageRange(6, 59)))
+                .withImages()),
     
     @JsonProperty("ocl_spec")
     OCL_SPEC(
             "OCL (Object Constraint Language) Specification",
             "Read it to learn the theory of OCL.",
-            new DocumentSource.Pdf(
+            omgSpecification(
                 "https://www.omg.org/spec/OCL/2.4/PDF",
                 "ocl_specification_2_4",
                 List.of(new DocumentSource.PageRange(21, 254)))),
@@ -69,7 +70,7 @@ public enum DocumentType {
     MARTE_SPEC(
             "MARTE (UML Profile for Modeling and Analysis of Real-Time Embedded Systems) Specification",
             "Read it to learn the theory of MARTE.",
-            new DocumentSource.Pdf(
+            omgSpecification(
                 "https://www.omg.org/spec/MARTE/1.3/PDF",
                 "marte_specification_1_3",
                 List.of(new DocumentSource.PageRange(23, 39), new DocumentSource.PageRange(41, 766), new DocumentSource.PageRange(773, 774)))),
@@ -78,7 +79,7 @@ public enum DocumentType {
     UAFML_SPEC(
             "UAFML (Unified Architecture Framework Modeling Language) Specification",
             "Consult it when creating or editing a UAF model or diagram, to learn which UAF stereotype to apply to which UML element and which elements each UAF view shows.",
-            new DocumentSource.Pdf(
+            omgSpecification(
                 "https://www.omg.org/spec/UAF/1.3/UAFML/PDF",
                 "uafml_specification_1_3",
                 List.of(new DocumentSource.PageRange(17, 297)))),
@@ -87,7 +88,7 @@ public enum DocumentType {
     BPMN_PROFILE_SPEC(
             "UML Profile for BPMN Processes Specification",
             "Consult it when drawing a BPMN process or collaboration, to learn how to express it as a UML activity diagram: which UML element to use for each BPMN element and which stereotype to apply to it.",
-            new DocumentSource.Pdf(
+            omgSpecification(
                 "https://www.omg.org/spec/BPMNProfile/1.0/PDF",
                 "bpmn_profile_specification_1_0",
                 List.of(new DocumentSource.PageRange(9, 10), new DocumentSource.PageRange(13, 79)))),
@@ -96,11 +97,22 @@ public enum DocumentType {
     ODM_UML_OWL(
             "ODM (Ontology Definition Metamodel) Specification, excerpt: Clause 14 UML Profile for RDF and OWL, and Annex D Mapping UML to OWL (informative)",
             "Consult it when expressing an RDF or OWL ontology in a UML model, to learn which stereotype to apply to which UML element, or when mapping a UML model to OWL.",
-            new DocumentSource.Pdf(
+            omgSpecification(
                 "https://www.omg.org/spec/ODM/1.1/PDF",
                 "odm_specification_1_1_uml_owl",
                 // Physical pages: printed pp.131-212 (Clause 14) and pp.293-340 (Annex D), each printed number plus 14
                 List.of(new DocumentSource.PageRange(145, 226), new DocumentSource.PageRange(307, 354)))),
+    
+    @JsonProperty("uml_and_rust")
+    UML_AND_RUST(
+            "AUTOSAR Explanation of ARA Applications in Rust, excerpt: 6.6 UML and Rust",
+            "Consult it when creating, editing or reading the design of software implemented in Rust, to learn how to express Rust modules, structs, enumerations, type aliases, traits, impl blocks and generics in UML.",
+            new DocumentSource.Pdf(
+                "https://www.autosar.org/fileadmin/standards/R25-11/AP/AUTOSAR_AP_EXP_ARARustApplications.pdf",
+                "autosar_ara_rust_applications_r25_11_uml_and_rust",
+                List.of(new DocumentSource.PageRange(29, 35)))
+                .withSection("6.6 UML and Rust", "6.7 Advanced concepts")
+                .withImages()),
     
     @JsonProperty("systems_engineering")
     SYSTEMS_ENGINEERING(
@@ -123,6 +135,12 @@ public enum DocumentType {
         this.title = title;
         this.usage = usage;
         this.source = source;
+    }
+    
+    // An OMG specification, whose license requires its copyright notice and permission notice on every copy of it.
+    private static DocumentSource.Pdf omgSpecification(String url, String outputBaseName, List<DocumentSource.PageRange> pages) {
+        return new DocumentSource.Pdf(url, outputBaseName, pages)
+                .withNotice(new DocumentSource.PageRange(2, 3), "USE OF SPECIFICATION - TERMS, CONDITIONS & NOTICES");
     }
     
     public String title() {

@@ -9,8 +9,13 @@ import com.astahpromcp.tool.astah.pro.model.outputdto.DiagramDTO;
 import com.astahpromcp.tool.astah.pro.presentation.outputdto.LinkPresentationDTO;
 import com.astahpromcp.tool.astah.pro.presentation.outputdto.NodePresentationDTO;
 import com.change_vision.jude.api.inf.AstahAPI;
+import com.change_vision.jude.api.inf.editor.BasicModelEditor;
 import com.change_vision.jude.api.inf.editor.ITransactionManager;
 import com.change_vision.jude.api.inf.editor.StateMachineDiagramEditor;
+import com.change_vision.jude.api.inf.exception.InvalidEditingException;
+import com.change_vision.jude.api.inf.model.IAttribute;
+import com.change_vision.jude.api.inf.model.IClass;
+import com.change_vision.jude.api.inf.model.INamedElement;
 import com.change_vision.jude.api.inf.model.IPackage;
 import com.change_vision.jude.api.inf.model.IState;
 import com.change_vision.jude.api.inf.model.IStateMachineDiagram;
@@ -26,6 +31,7 @@ import org.junit.jupiter.api.Test;
 import java.awt.geom.Point2D;
 import java.awt.geom.Rectangle2D;
 import java.lang.reflect.Method;
+import java.util.Arrays;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -783,6 +789,63 @@ public class StateMachineDiagramEditorToolTest {
         
         // Check output DTO
         assertNotNull(outputDTO);
+    }
+    
+    @Test
+    void createStateMachineDiagram_ok_underClassAndOperation() throws Exception {
+        // A state machine may describe the behavior of a class or of an operation
+        INamedElement[] owners = new TransactionSupport(projectAccessor.getTransactionManager()).call(() -> {
+            BasicModelEditor basicModelEditor = projectAccessor.getModelEditorFactory().getBasicModelEditor();
+            IClass ownerClass = basicModelEditor.createClass(projectAccessor.getProject(), "StateMachineOwner");
+            return new INamedElement[] {
+                ownerClass,
+                basicModelEditor.createOperation(ownerClass, "run", "void")
+            };
+        });
+        
+        for (INamedElement owner : owners) {
+            // ----------------------------------------
+            // Call createStateMachineDiagram()
+            // ----------------------------------------
+            DiagramDTO outputDTO = TestSupport.instance().invokeToolMethodReturningDto(
+                createStateMachineDiagram,
+                tool,
+                new NewStateMachineDiagramDTO(owner.getId(), "StateMachineDiagramOf" + owner.getName()),
+                DiagramDTO.class);
+            
+            // Check with the created diagram: the element lists it among its diagrams, as ownedDiagrams reports. The owner of a
+            // diagram made for an operation is the class of the operation, so getOwner() cannot tell the two cases apart.
+            String createdId = outputDTO.namedElement().element().id();
+            assertTrue(Arrays.stream(owner.getDiagrams()).anyMatch(diagram -> diagram.getId().equals(createdId)),
+                owner.getName() + " does not list the created diagram");
+        }
+    }
+    
+    @Test
+    void createStateMachineDiagram_ng_underAttribute() throws Exception {
+        IAttribute attribute = new TransactionSupport(projectAccessor.getTransactionManager()).call(() -> {
+            BasicModelEditor basicModelEditor = projectAccessor.getModelEditorFactory().getBasicModelEditor();
+            IClass ownerClass = basicModelEditor.createClass(projectAccessor.getProject(), "AttributeOwner");
+            return basicModelEditor.createAttribute(ownerClass, "plainAttribute", "int");
+        });
+        
+        // ----------------------------------------
+        // Call createStateMachineDiagram()
+        // ----------------------------------------
+        Exception exception = assertThrows(Exception.class, () -> {
+            TestSupport.instance().invokeToolMethodReturningDto(
+                createStateMachineDiagram,
+                tool,
+                new NewStateMachineDiagramDTO(attribute.getId(), "NewStateMachineDiagram"),
+                DiagramDTO.class);
+        });
+        
+        // Check exception
+        assertInstanceOf(IllegalArgumentException.class, exception.getCause());
+        String message = exception.getCause().getMessage();
+        assertTrue(message.contains("a package, a class or an operation"), message);
+        InvalidEditingException cause = assertInstanceOf(InvalidEditingException.class, exception.getCause().getCause());
+        assertEquals(InvalidEditingException.INVALID_OWNER_KEY, cause.getKey());
     }
     
     @Test

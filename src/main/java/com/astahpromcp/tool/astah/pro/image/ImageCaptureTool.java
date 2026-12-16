@@ -36,7 +36,7 @@ public class ImageCaptureTool implements ToolProvider {
             
             ToolSupport.toolDefinitionReturningContents(
                 "crop_dgm_img",
-                "Crop a PNG image of the specified rectangular area within the specified diagram (specified by ID). This tool returns image data without reducing the resolution. Use this tool if diagram images obtained with other tools are too blurry to recognize. If an error occurs because the returned data size exceeds the limit, run this tool again with a smaller specified rectangular area.",
+                "Crop a PNG image of the specified rectangular area within the specified diagram (specified by ID). This tool returns image data without reducing the resolution. Use this tool if diagram images obtained with other tools are too blurry to recognize. If the image is too large to be returned to you, run this tool again with a smaller rectangular area.",
                 this::cropDiagramImage,
                 DiagramWithCropAreaDTO.class),
             

@@ -28,10 +28,19 @@ public class DocumentLoadingTest {
     
     private static final Map<String, Object> OCL_SPEC = Map.of("documentType", "ocl_spec");
     
+    private static final Map<String, Object> UML_AND_RUST = Map.of("documentType", "uml_and_rust");
+    
     private static final String PAGE_TEXT = "Object Constraint Language page";
     
     // On the pages before the first page the OCL specification names, which the tool must leave out
     private static final String FRONT_MATTER_TEXT = "Table of contents page";
+    
+    // On the two pages that hold the copyright notice and the permission notice of the OCL specification, which go in front of every chunk
+    private static final String NOTICE_TEXT = "USE OF SPECIFICATION - TERMS, CONDITIONS & NOTICES";
+    private static final String NOTICE_CONTINUED_TEXT = "DISCLAIMER OF WARRANTY";
+    
+    // On the pages of the UML and Rust document other than those that open its section and the section after it
+    private static final String OTHER_HEADING = "Other heading";
     
     private static final long WAIT_SECONDS = 30;
     
@@ -78,17 +87,30 @@ public class DocumentLoadingTest {
         }
     }
     
-    // One text per page, up to the first page the OCL specification names: that page holds PAGE_TEXT and the pages before it FRONT_MATTER_TEXT
+    // One text per page, up to the first page the OCL specification names: that page holds PAGE_TEXT, the pages of its notice the notice texts, and the other pages before it FRONT_MATTER_TEXT
     private static String[] oclPageTexts() {
-        List<DocumentSource.PageRange> pages = ((DocumentSource.Pdf) DocumentType.OCL_SPEC.source()).pages();
-        int first = pages.isEmpty() ? 1 : pages.getFirst().first();
+        DocumentSource.Pdf source = (DocumentSource.Pdf) DocumentType.OCL_SPEC.source();
+        int first = source.pages().isEmpty() ? 1 : source.pages().getFirst().first();
         String[] texts = new String[first];
         Arrays.fill(texts, 0, first - 1, FRONT_MATTER_TEXT);
+        DocumentSource.PageRange noticePages = source.notice().orElseThrow().pages();
+        texts[noticePages.first() - 1] = NOTICE_TEXT;
+        texts[noticePages.last() - 1] = NOTICE_CONTINUED_TEXT;
         texts[first - 1] = PAGE_TEXT;
         return texts;
     }
     
-    private DocumentTool tool(String session, ConvertedDocumentCache cache, PdfSource pdfSource) throws IOException {
+    // One heading per page, up to the last page UML and Rust names: its first page opens the section the document names and its last page opens the section after it
+    private static byte[] umlAndRustBytes() throws Exception {
+        DocumentSource.Pdf source = (DocumentSource.Pdf) DocumentType.UML_AND_RUST.source();
+        String[] headings = new String[source.pages().getLast().last()];
+        Arrays.fill(headings, OTHER_HEADING);
+        headings[source.pages().getFirst().first() - 1] = source.section().orElseThrow().firstHeading();
+        headings[headings.length - 1] = source.section().orElseThrow().nextHeading();
+        return PdfConversionTest.documentBytesWithHeadings(headings);
+    }
+    
+    private DocumentTool tool(String session, ConvertedDocumentCache cache, DocumentTool.PdfFetcher pdfSource) throws IOException {
         return new DocumentTool(Files.createDirectories(directory.resolve(session)), mock(HttpClient.class), cache, pdfSource);
     }
     
@@ -102,12 +124,16 @@ public class DocumentLoadingTest {
     }
     
     private static McpSchema.CallToolResult callInfoTool(DocumentTool tool) {
+        return call(tool, "get_info_of_document", OCL_SPEC);
+    }
+    
+    private static McpSchema.CallToolResult call(DocumentTool tool, String name, Map<String, Object> arguments) {
         ToolDefinition definition = tool.createToolDefinitions().stream()
-                .filter(candidate -> candidate.toolSchema().name().equals("get_info_of_document"))
+                .filter(candidate -> candidate.toolSchema().name().equals(name))
                 .findFirst()
-                .orElseThrow(() -> new AssertionError("this provider registers no tool function named get_info_of_document"));
+                .orElseThrow(() -> new AssertionError("this provider registers no tool function named " + name));
         
-        return definition.toolHandler().apply(null, new McpSchema.CallToolRequest("get_info_of_document", OCL_SPEC, null));
+        return definition.toolHandler().apply(null, new McpSchema.CallToolRequest(name, arguments, null));
     }
     
     private static boolean failed(McpSchema.CallToolResult result) {
@@ -145,6 +171,24 @@ public class DocumentLoadingTest {
         String content = String.valueOf(result.structuredContent());
         assertTrue(content.contains(PAGE_TEXT), content);
         assertFalse(content.contains(FRONT_MATTER_TEXT), () -> "A page the document does not name reached the client: " + content);
+    }
+    
+    @Test
+    void getInfoAndGetChunk_ok_returnTheNoticeOfAnOmgSpecificationWithItsText() throws Exception {
+        DocumentTool tool = tool("session", ConvertedDocumentCache.disabled(), new PdfSource(false));
+        
+        McpSchema.CallToolResult info = callInfoTool(tool);
+        McpSchema.CallToolResult chunk = call(tool, "get_chunk_of_document", Map.of("documentType", "ocl_spec", "chunkIndex", 0));
+        
+        assertFalse(failed(info), () -> String.valueOf(info.content()));
+        assertFalse(failed(chunk), () -> String.valueOf(chunk.content()));
+        for (String content : List.of(String.valueOf(info.structuredContent()), String.valueOf(chunk.structuredContent()))) {
+            assertTrue(content.contains(NOTICE_TEXT) && content.contains(NOTICE_CONTINUED_TEXT), () -> "The notice must be returned with the text: " + content);
+            assertTrue(content.contains(((DocumentSource.Pdf) DocumentType.OCL_SPEC.source()).url()), () -> "The notice must name the PDF the text comes from: " + content);
+            assertTrue(content.indexOf(NOTICE_TEXT) < content.indexOf(PAGE_TEXT), () -> "The notice must come before the text: " + content);
+        }
+        assertTrue(Files.readString(directory.resolve("session").resolve("ocl_specification_2_4.md")).contains(NOTICE_TEXT),
+                "The saved Markdown is a copy too, so it must hold the notice");
     }
     
     @Test
@@ -191,6 +235,36 @@ public class DocumentLoadingTest {
         assertFalse(failed(first.get()), () -> String.valueOf(first.get().content()));
         assertFalse(failed(second.get()), () -> String.valueOf(second.get().content()));
         assertEquals(first.get().structuredContent(), second.get().structuredContent());
+    }
+    
+    @Test
+    void getInfo_ok_returnsNoImageForADocumentThatKeepsNone() throws Exception {
+        McpSchema.CallToolResult result = callInfoTool(tool("session", ConvertedDocumentCache.disabled(), new PdfSource(false)));
+        
+        assertFalse(failed(result), () -> String.valueOf(result.content()));
+        assertEquals(List.of(), result.content());
+    }
+    
+    @Test
+    void getInfoAndGetChunk_ok_returnTheSectionUmlAndRustNamesWithItsImages() throws Exception {
+        DocumentSource.Pdf source = (DocumentSource.Pdf) DocumentType.UML_AND_RUST.source();
+        byte[] pdf = umlAndRustBytes();
+        AtomicReference<String> fetchedUrl = new AtomicReference<>();
+        DocumentTool tool = tool("session", ConvertedDocumentCache.disabled(), url -> {
+            fetchedUrl.set(url);
+            return pdf;
+        });
+        
+        McpSchema.CallToolResult info = call(tool, "get_info_of_document", UML_AND_RUST);
+        McpSchema.CallToolResult chunk = call(tool, "get_chunk_of_document", Map.of("documentType", "uml_and_rust", "chunkIndex", 0));
+        
+        assertFalse(failed(info), () -> String.valueOf(info.content()));
+        assertFalse(failed(chunk), () -> String.valueOf(chunk.content()));
+        assertEquals(source.url(), fetchedUrl.get());
+        String content = String.valueOf(info.structuredContent());
+        assertTrue(content.contains(source.section().orElseThrow().firstHeading()), content);
+        assertFalse(info.content().isEmpty(), "The images of the section should be returned with its text");
+        assertEquals(info.content(), chunk.content(), "Both tool functions should return the images of the first chunk");
     }
     
     @Test

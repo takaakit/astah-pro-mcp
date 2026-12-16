@@ -47,6 +47,7 @@ final class AstahApiScriptMemberPolicy {
             Throwable.class, Set.of("getMessage", "getLocalizedMessage", "getCause"));
     
     private static final String REACHES_FILES = "reaches files or the network";
+    private static final String SAVES_PROJECT = "would save the project, which only the 'save_proj' and 'save_proj_as' tool functions may do, and only as their descriptions allow";
     private static final String DISCARDS_PROJECT = "would discard the open project with its unsaved edits";
     private static final String OUTLIVES_SCRIPT = "would keep running after the script has ended";
     private static final String HANDS_OUT_A_MAP = "hands out a whole java.util.Map, which an astah api script could change";
@@ -56,7 +57,8 @@ final class AstahApiScriptMemberPolicy {
     }
     
     private static final List<Denial> DENIALS = Stream.of(
-            denials(ProjectAccessor.class, REACHES_FILES, "save", "saveAs", "open", "exportXMI", "importXMI", "easyCompare", "easyMerge", "addReferenceProject", "changeReferenceProject", "updateReferenceProject", "removeReferenceProject", "clearReferenceProject"),
+            denials(ProjectAccessor.class, SAVES_PROJECT, "save", "saveAs"),
+            denials(ProjectAccessor.class, REACHES_FILES, "open", "exportXMI", "importXMI", "easyCompare", "easyMerge", "addReferenceProject", "changeReferenceProject", "updateReferenceProject", "removeReferenceProject", "clearReferenceProject"),
             denials(ProjectAccessor.class, DISCARDS_PROJECT, "create", "close"),
             denials(ProjectAccessor.class, OUTLIVES_SCRIPT, "addProjectEventListener", "addEntityEditListener"),
             denials(IDiagram.class, REACHES_FILES, "exportImage"),

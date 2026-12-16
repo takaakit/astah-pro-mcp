@@ -50,7 +50,7 @@ public class ElementTool extends AstahToolProvider {
         return List.of(
             ToolSupport.toolDefinitionReturningDto(
                 "get_dgms_of_element",
-                "Return all diagrams in which the presentations of the specified element (specified by ID) are displayed. Furthermore, if the base class or base classifier of an InstanceSpecification, Lifeline, or ObjectNode is the specified element, the return value includes diagrams in which the presentations of those InstanceSpecifications, Lifelines, or ObjectNodes are displayed. It also includes diagrams that are located under (i.e., owned by) the specified element. ownedDiagrams lists the diagrams the element owns directly, and renderedInDiagrams lists the diagrams the element itself is drawn on.",
+                "Return all diagrams in which the presentations of the specified element (specified by ID) are displayed. Furthermore, if the base class or base classifier of an InstanceSpecification, Lifeline, or ObjectNode is the specified element, the return value includes diagrams in which the presentations of those InstanceSpecifications, Lifelines, or ObjectNodes are displayed. It also includes diagrams that are located under (i.e., owned by) the specified element or the elements nested in it. The model element information returned by 'get_named_element_info' lists narrower sets of diagrams: ownedDiagrams holds only the diagrams the element owns directly, and renderedInDiagrams only the diagrams on which the element itself is drawn.",
                 this::getDiagramsOfElement,
                 IdDTO.class,
                 NameIdTypeListDTO.class),

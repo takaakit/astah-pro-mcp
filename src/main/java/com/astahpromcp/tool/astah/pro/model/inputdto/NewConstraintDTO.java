@@ -6,7 +6,7 @@ public record NewConstraintDTO(
     @JsonPropertyDescription("Target named element identifier")
     String targetNamedElementId,
     
-    @JsonPropertyDescription("New constraint name")
+    @JsonPropertyDescription("New constraint specification")
     String newConstraintName
 ) {
 }

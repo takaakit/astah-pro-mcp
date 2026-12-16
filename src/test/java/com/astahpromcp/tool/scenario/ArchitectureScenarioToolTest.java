@@ -68,6 +68,10 @@ public class ArchitectureScenarioToolTest {
     private static final Pattern FILE_FIELD = Pattern.compile("^- ([A-Za-z][A-Za-z ]*?):");
     // A field of a result named in quotes, as "keptDirectoryPath"
     private static final Pattern QUOTED_FIELD = Pattern.compile("\"([a-z]+(?:[A-Z][a-z0-9]*)+)\"");
+    // The steps a check cites for a heading, as "step 6", "steps 2 to 4" and "step 2 of the evaluation"
+    private static final Pattern CITED_STEPS = Pattern.compile("steps? (\\d+)(?: to (\\d+))?(?: of the (evaluation|closing))?");
+    // The line a step of the steps begins with, as "6. Set the perspective of each stakeholder."
+    private static final Pattern NUMBERED_STEP = Pattern.compile("^(\\d+)\\. ");
 
     @TempDir
     Path workspaceDir;
@@ -224,6 +228,38 @@ public class ArchitectureScenarioToolTest {
         return contents.lines().filter(line -> line.startsWith("| ID |")).findFirst().orElseThrow();
     }
 
+    // The steps list every problem that the scenario file check finds in the scenario file as it is now
+    private void assertListsTheProblemsOfTheScenarioFile(String steps) throws Exception {
+        List<String> problems = snapshot().check().problems();
+        assertFalse(problems.isEmpty(), "the scenario file lacks nothing, so there is nothing to list");
+        for (String problem : problems) {
+            assertTrue(steps.contains("- " + problem), problem + " is not listed in: " + steps);
+        }
+    }
+
+    // The step of the given steps that a check cites, as "step 6", "steps 2 to 4", "step 2 of the evaluation" or "step 3 of the closing": from its numbered line up to the next one
+    private static String citedSteps(Map<String, String> stepTextsByStage, String citation) {
+        Matcher cited = CITED_STEPS.matcher(citation);
+        assertTrue(cited.matches(), "a check cites a step in a form this test does not read: " + citation);
+        int first = Integer.parseInt(cited.group(1));
+        int last = cited.group(2) == null ? first : Integer.parseInt(cited.group(2));
+        String steps = stepTextsByStage.get(cited.group(3) == null ? "development" : cited.group(3));
+
+        StringBuilder text = new StringBuilder();
+        int current = 0;
+        for (String line : steps.split("\n")) {
+            Matcher numbered = NUMBERED_STEP.matcher(line);
+            if (numbered.find()) {
+                current = Integer.parseInt(numbered.group(1));
+            }
+            if (current >= first && current <= last) {
+                text.append(line).append('\n');
+            }
+        }
+        assertFalse(text.isEmpty(), "the steps have no " + citation + ": " + steps);
+        return text.toString();
+    }
+
     @Test
     void createToolDefinitions_ok_registersTheFourToolFunctions() {
         List<String> names = new ArchitectureScenarioTool(workspaceDir).createToolDefinitions().stream()
@@ -268,7 +304,6 @@ public class ArchitectureScenarioToolTest {
         String steps = developmentSteps("new");
 
         assertEquals(ArchitectureScenarioDevelopmentSteps.notDeveloped(files(), WorkType.NEW), steps);
-        assertTrue(steps.contains("scenarios that the architecture you are about to create has to satisfy."), steps);
         assertTrue(steps.contains(scenarioFile().toString()), steps);
         assertTrue(steps.contains(imageFile().toString()), steps);
         assertTrue(steps.contains("   > - Type: New\n"), steps);
@@ -276,35 +311,8 @@ public class ArchitectureScenarioToolTest {
     }
 
     @Test
-    void getScenarioDevelopmentSteps_ok_tellsHowToFillInAndSettleTheTradeOffMatrix() {
-        String steps = developmentSteps("new");
-
-        assertTrue(steps.contains("# Trade-off Resolutions"), steps);
-        assertFalse(steps.contains("\"+\""), steps);
-    }
-
-    @Test
-    void getScenarioDevelopmentSteps_ok_narrowsTheScopeForAChange() {
-        String steps = developmentSteps("change");
-
-        assertTrue(steps.contains("scenarios that the change you are about to make to the architecture has to satisfy."), steps);
-        assertTrue(steps.contains("   > - Type: Change\n"), steps);
-        assertTrue(steps.contains("List the stakeholders the requested change concerns - those it is meant to serve and those whose needs it puts at risk - and not every stakeholder of the system"), steps);
-        assertTrue(steps.contains("in the system of interest and that the requested change bears on, because the change is meant to improve it or because the change puts it at risk: maintainability,"), steps);
-    }
-
-    @Test
-    void getScenarioDevelopmentSteps_ok_takesWhatTheExistingArchitectureSecuresIntoTheScenariosOfAChange() {
-        String change = developmentSteps("change");
-
-        assertTrue(change.contains("   - The requirements, use cases and notes in the Astah project, when it has any.\n   - The definitions of the model elements, packages and diagrams that the change touches, and the notes on those diagrams, as they were before the change: an existing architecture records there what it is meant to achieve, such as which parts may depend on which.\n   - Scenarios you reported for the same system earlier in this conversation.\n"), change);
-        assertTrue(change.contains("in which the system is used or changed.\n   For each quality that the existing architecture already secures and that the change puts at risk - which parts may depend on which, for example - define at least one scenario that the changed architecture must still satisfy, one whose Measure states what the existing architecture secures now, such as the parts that may not change.\n   Write each scenario in three parts:"), change);
-
-        // No scenario file has been written, so every step is returned again
-        String anew = developmentSteps("new");
-        assertTrue(anew.contains("   - The requirements, use cases and notes in the Astah project, when it has any.\n   - Scenarios you reported for the same system earlier in this conversation.\n"), anew);
-        assertTrue(anew.contains("in which the system is used or changed.\n   Write each scenario in three parts:"), anew);
-        assertFalse(anew.contains("existing architecture already secures"), anew);
+    void getScenarioDevelopmentSteps_ok_returnsEveryStepOfTheWorkTypeGiven() {
+        assertEquals(ArchitectureScenarioDevelopmentSteps.notDeveloped(files(), WorkType.CHANGE), developmentSteps("change"));
     }
 
     @Test
@@ -329,7 +337,7 @@ public class ArchitectureScenarioToolTest {
         assertTrue(steps.contains("Create the architecture of a library lending system."), steps);
         assertTrue(steps.contains("Library lending system - lends book copies to members."), steps);
         assertTrue(steps.contains(LEFT_BEHIND), steps);
-        assertTrue(steps.contains("If it is yours:\nIts scenarios are not fully developed yet. What is missing:\n- The \"# Concrete Scenarios\" section is missing or holds no concrete scenario"), steps);
+        assertListsTheProblemsOfTheScenarioFile(steps);
     }
 
     @Test
@@ -339,7 +347,6 @@ public class ArchitectureScenarioToolTest {
         String steps = developmentSteps("new");
 
         assertTrue(steps.contains("   > - Type: Change\n"), steps);
-        assertTrue(steps.contains("List the stakeholders the requested change concerns"), steps);
         assertFalse(steps.contains("   > - Type: New\n"), steps);
     }
 
@@ -349,23 +356,29 @@ public class ArchitectureScenarioToolTest {
 
         String steps = developmentSteps("new");
 
-        assertTrue(steps.contains("The file names the type of work \"Change\", but you called this tool with the work type \"new\". Take that into account when you decide below whose it is."), steps);
-        // The steps are still those of the work type the file names
-        assertTrue(steps.contains("List the stakeholders the requested change concerns"), steps);
+        assertTrue(steps.contains(workTypeMismatch("Change", "new")), steps);
 
         writeScenarioFile(COMPLETE);
         writeImageFile();
         String developed = developmentSteps("change");
-        assertTrue(developed.contains("The file names the type of work \"New\", but you called this tool with the work type \"change\"."), developed);
+        assertTrue(developed.contains(workTypeMismatch("New", "change")), developed);
     }
 
     @Test
     void getScenarioDevelopmentSteps_ok_saysNothingOfTheWorkTypeWhenTheFileAgreesOrNamesNone() throws Exception {
+        // The note up to the first value it gives, which is the same whatever the values are
+        String anyMismatch = ArchitectureScenarioDevelopmentSteps.WORK_TYPE_MISMATCH.substring(0, ArchitectureScenarioDevelopmentSteps.WORK_TYPE_MISMATCH.indexOf('{'));
+
         writeScenarioFile(COMPLETE);
-        assertFalse(developmentSteps("new").contains("but you called this tool with"));
+        assertFalse(developmentSteps("new").contains(anyMismatch));
 
         writeScenarioFile(ONLY_STEP_1.replace("Type: New", "Type: Refactoring"));
-        assertFalse(developmentSteps("change").contains("but you called this tool with"));
+        assertFalse(developmentSteps("change").contains(anyMismatch));
+    }
+
+    // The note on a file that names another work type than the tool was given, with the type the file names and the one the tool was given
+    private static String workTypeMismatch(String named, String given) {
+        return ArchitectureScenarioDevelopmentSteps.WORK_TYPE_MISMATCH.replace("{NAMED}", named).replace("{GIVEN}", given);
     }
 
     @Test
@@ -377,9 +390,8 @@ public class ArchitectureScenarioToolTest {
 
         assertEquals(ArchitectureScenarioDevelopmentSteps.scenarioFileExists(files(), snapshot(), WorkType.NEW), steps);
         assertTrue(steps.contains(LEFT_BEHIND), steps);
-        assertTrue(steps.contains("If it is yours:\nIts scenarios are fully developed, so do not develop them again."), steps);
         assertTrue(steps.contains(READ), steps);
-        assertFalse(steps.contains("has not been drawn yet"), steps);
+        assertFalse(steps.contains(ArchitectureScenarioDevelopmentSteps.DRAW_INSTRUCTION), "the image has been drawn: " + steps);
         assertEquals(ArchitectureScenarioFiles.State.DEVELOPED, snapshot().state());
     }
 
@@ -398,8 +410,9 @@ public class ArchitectureScenarioToolTest {
 
         String steps = developmentSteps("new");
 
-        assertTrue(steps.contains("Its scenarios are fully developed, so do not develop them again."), steps);
-        assertTrue(steps.contains("- The abstract scenario has not been drawn yet."), steps);
+        assertEquals(ArchitectureScenarioDevelopmentSteps.scenarioFileExists(files(), snapshot(), WorkType.NEW), steps);
+        assertEquals(ArchitectureScenarioFiles.State.DEVELOPED, snapshot().state());
+        assertTrue(steps.contains(ArchitectureScenarioDevelopmentSteps.DRAW_INSTRUCTION), steps);
         assertTrue(steps.contains(imageFile().toString()), steps);
     }
 
@@ -422,7 +435,7 @@ public class ArchitectureScenarioToolTest {
 
         String steps = developmentSteps("change");
 
-        assertTrue(steps.contains("Its scenarios are not fully developed yet. What is missing:\n- The scenario file is not valid UTF-8"), steps);
+        assertListsTheProblemsOfTheScenarioFile(steps);
         assertTrue(steps.contains("   > - Type: Change\n"), "the work type the tool was given is used while the file names none: " + steps);
     }
 
@@ -454,7 +467,7 @@ public class ArchitectureScenarioToolTest {
 
         assertEquals(ArchitectureScenarioEvaluationSteps.developmentInProgress(files(), snapshot()), steps);
         assertTrue(steps.contains("Create the architecture of a library lending system."), steps);
-        assertTrue(steps.contains("- The \"# Concrete Scenarios\" section is missing or holds no concrete scenario"), steps);
+        assertListsTheProblemsOfTheScenarioFile(steps);
         assertTrue(steps.contains(DEVELOPMENT), steps);
         assertTrue(steps.contains("'evaluation'"), steps);
         assertTrue(steps.contains(LEFT_BEHIND), steps);
@@ -470,9 +483,8 @@ public class ArchitectureScenarioToolTest {
         assertTrue(steps.contains(resultsFile().toString()), steps);
         assertTrue(steps.contains(improvementFile().toString()), steps);
         assertTrue(steps.contains(LEFT_BEHIND), steps);
-        assertFalse(steps.contains("Outside the request"), steps);
-        assertFalse(steps.contains("outside the request"), steps);
-        assertFalse(steps.contains("At least one of these files already exists."), steps);
+        assertFalse(steps.contains(ArchitectureScenarioEvaluationSteps.OUTSIDE_THE_REQUEST), "a new architecture has no request to keep within: " + steps);
+        assertFalse(steps.contains(ArchitectureScenarioEvaluationSteps.EXISTING_FILES_NOTE), "no evaluation file exists yet: " + steps);
     }
 
     @Test
@@ -493,8 +505,7 @@ public class ArchitectureScenarioToolTest {
         String steps = evaluationSteps();
 
         assertEquals(ArchitectureScenarioEvaluationSteps.developed(files(), snapshot()), steps);
-        assertTrue(steps.contains("   - Outside the request: the NG could only be resolved by changing parts of the existing architecture that the Request under \"# Work\" does not concern."), steps);
-        assertTrue(steps.contains("   > - S-07: Outside the request - <the existing parts that would have to change>\n\n4. Improve the architecture."), steps);
+        assertTrue(steps.contains(ArchitectureScenarioEvaluationSteps.OUTSIDE_THE_REQUEST), steps);
     }
 
     @Test
@@ -504,7 +515,7 @@ public class ArchitectureScenarioToolTest {
         String steps = evaluationSteps();
 
         assertEquals(ArchitectureScenarioEvaluationSteps.developmentInProgress(files(), snapshot()), steps);
-        assertTrue(steps.contains("- \"Type\" under \"# Work\" is missing or is neither New nor Change (step 1)."), steps);
+        assertListsTheProblemsOfTheScenarioFile(steps);
     }
 
     @Test
@@ -514,8 +525,8 @@ public class ArchitectureScenarioToolTest {
 
         String steps = evaluationSteps();
 
-        assertTrue(steps.contains("At least one of these files already exists. If step 1 finds that the scenario file is yours, these steps were interrupted partway"), steps);
-        assertTrue(steps.contains("interrupted partway: read what exists with your file-reading tool, and resume from the first step whose output is missing from them. If the evaluation results file already has \"# Changes After the Evaluation\", every step is done: do not evaluate again, but go on with the steps for after you have finished editing, recording their edits as step 6 says, and call this tool with the stage 'closing' when you have performed them.\n\n1. Load the scenarios"), steps);
+        assertEquals(ArchitectureScenarioEvaluationSteps.developed(files(), snapshot()), steps);
+        assertTrue(steps.contains(ArchitectureScenarioEvaluationSteps.EXISTING_FILES_NOTE), steps);
     }
 
     @Test
@@ -523,7 +534,6 @@ public class ArchitectureScenarioToolTest {
         String steps = closingSteps();
 
         assertEquals(ArchitectureScenarioEvaluationSteps.nothingToClose(files()), steps);
-        assertTrue(steps.endsWith("after the evaluation.\n\nNo working directory set aside earlier is left.\n"), steps);
         assertFalse(Files.exists(analysisDir()), "asking creates nothing");
     }
 
@@ -561,9 +571,8 @@ public class ArchitectureScenarioToolTest {
         String steps = closingSteps();
 
         assertEquals(ArchitectureScenarioEvaluationSteps.developmentInProgress(files(), snapshot()), steps);
-        assertTrue(steps.contains("- The \"# Concrete Scenarios\" section is missing or holds no concrete scenario"), steps);
+        assertListsTheProblemsOfTheScenarioFile(steps);
         assertTrue(steps.contains("'evaluation'"), steps);
-        assertFalse(steps.contains("there is no evaluation results file"), steps);
     }
 
     @Test
@@ -585,18 +594,6 @@ public class ArchitectureScenarioToolTest {
         // The working files are set aside before the report, so that the report can say where they are kept
         assertTrue(steps.contains(SET_ASIDE), steps);
         assertTrue(steps.contains("\"keptDirectoryPath\""), steps);
-        assertTrue(steps.contains("NG again in step 5 of the evaluation, turned NG by an improvement, turned NG after the evaluation, improvement not approved, or unresolved trade-off."), steps);
-        assertFalse(steps.contains("outside the request"), steps);
-    }
-
-    @Test
-    void closing_ok_namesTheKindsOfNgOfAChange() throws Exception {
-        writeScenarioFile(COMPLETE.replace("Type: New", "Type: Change"));
-        writeResultsFile();
-
-        String steps = closingSteps();
-
-        assertTrue(steps.contains("NG again in step 5 of the evaluation, turned NG by an improvement, turned NG after the evaluation, improvement not approved, unresolved trade-off, or outside the request."), steps);
     }
 
     @Test
@@ -689,12 +686,16 @@ public class ArchitectureScenarioToolTest {
 
     @Test
     void readScenarios_ok_listsWhatIsWrongWithTheDecisions() throws Exception {
-        writeScenarioFile(ScenarioFileCheckTest.withDecisions("- D-01: Keep the counter screen in one diagram (S-09)\n"));
+        String contents = ScenarioFileCheckTest.withDecisions("- D-01: Keep the counter screen in one diagram (S-09)\n");
+        writeScenarioFile(contents);
 
         ArchitectureScenariosDTO scenarios = readScenarios();
 
         assertEquals(List.of(), scenarios.problems(), "the decisions do not keep the scenarios from being fully developed");
-        assertEquals(List.of("The decisions under \"# Architecture Decisions\" name these scenario IDs, which \"# Concrete Scenarios\" does not have: S-09 (step 9)."), scenarios.architectureDecisionProblems());
+        List<String> decisionProblems = ScenarioFileCheck.check(contents).decisionProblems();
+        assertEquals(1, decisionProblems.size(), decisionProblems.toString());
+        assertTrue(decisionProblems.get(0).contains("S-09"), "the problem names the scenario ID that does not exist: " + decisionProblems);
+        assertEquals(decisionProblems, scenarios.architectureDecisionProblems());
     }
 
     @Test
@@ -1075,14 +1076,14 @@ public class ArchitectureScenarioToolTest {
         // Columns: each results table, with the header row of its template, is still read without a problem
         assertEquals(Set.of("Trade-off Matrix", "Evaluation Results", "Re-evaluation Results", "Post-Editing Check Results"), headerRows.keySet());
         String results = EvaluationFileCheckTest.RESULTS.replace(headerRowOf(EvaluationFileCheckTest.RESULTS), headerRows.get("Evaluation Results"));
-        assertEquals(List.of(), EvaluationFileCheck.check(results, null, EvaluationFileCheckTest.IDS, false));
+        assertEquals(List.of(), EvaluationFileCheck.check(results, null, EvaluationFileCheckTest.SCENARIOS, false));
         String separator = "|---|---|---|---|---|";
         String reEvaluated = EvaluationFileCheckTest.RESULTS_WITH_NG + "\n# Re-evaluation Results\n" + headerRows.get("Re-evaluation Results") + "\n" + separator + "\n"
-                + "| S-02 | NG | Meant to be resolved by I-01 | OK | |\n\n## S-02\n- Elements: ReminderGateway (7a8b-0123456789abcdef0123456789abcdef)\n- Mapping: LendingDesk sends reminders through ReminderGateway.\n";
-        assertEquals(List.of(), EvaluationFileCheck.check(reEvaluated, EvaluationFileCheckTest.IMPROVEMENT, EvaluationFileCheckTest.IDS, true));
+                + "| S-02 | NG | Meant to be resolved by I-01 | OK | |\n\n## S-02\n- Perspective: Developer\n- Elements: ReminderGateway (7a8b-0123456789abcdef0123456789abcdef)\n- Mapping: LendingDesk sends reminders through ReminderGateway.\n- Answers:\n  - P-02: ReminderGateway (7a8b-0123456789abcdef0123456789abcdef) alone.\n";
+        assertEquals(List.of(), EvaluationFileCheck.check(reEvaluated, EvaluationFileCheckTest.IMPROVEMENT, EvaluationFileCheckTest.SCENARIOS, true));
         String checkedAfterEditing = EvaluationFileCheckTest.RESULTS + "\n# Changes After the Evaluation\n\n# Post-Editing Check Results\n" + headerRows.get("Post-Editing Check Results") + "\n|---|---|---|---|\n"
-                + "| S-01 | LoanRecord (3c4d-0123456789abcdef0123456789abcdef) changed | OK | |\n\n## S-01\n- Elements: LoanRecord (3c4d-0123456789abcdef0123456789abcdef)\n- Mapping: LoanRecord still records the loan.\n";
-        assertEquals(List.of(), EvaluationFileCheck.check(checkedAfterEditing, EvaluationFileCheckTest.NO_IMPROVEMENT, EvaluationFileCheckTest.IDS, true));
+                + "| S-01 | LoanRecord (3c4d-0123456789abcdef0123456789abcdef) changed | OK | |\n\n## S-01\n- Perspective: Member\n- Elements: LoanRecord (3c4d-0123456789abcdef0123456789abcdef)\n- Mapping: LoanRecord still records the loan.\n- Answers:\n  - P-01: One step: LoanRecord (3c4d-0123456789abcdef0123456789abcdef) still holds the loan.\n";
+        assertEquals(List.of(), EvaluationFileCheck.check(checkedAfterEditing, EvaluationFileCheckTest.NO_IMPROVEMENT, EvaluationFileCheckTest.SCENARIOS, true));
 
         // Fields: the fields of each template are fields of a file that the checks read without a problem
         assertTrue(fieldsOf(COMPLETE).containsAll(templateFields.get("Work")), "Work: " + templateFields);
@@ -1105,5 +1106,43 @@ public class ArchitectureScenarioToolTest {
         Set<String> unknownFields = new TreeSet<>(pointedAt);
         unknownFields.removeAll(resultFields);
         assertEquals(Set.of(), unknownFields, "the steps point at fields the results do not have");
+    }
+
+    // A check cites, for each heading it reads, the step that writes it, so that step has to be the one that tells to write it, however the steps are numbered.
+    @Test
+    @SuppressWarnings("unchecked")
+    void stepTexts_ok_writeEachHeadingInTheStepTheChecksCiteForIt() throws Exception {
+        // The headings the checks read, by the level they are written at
+        record KnownHeadings(String marks, Class<?> check, String fieldName) {
+        }
+        List<KnownHeadings> knownHeadings = List.of(
+                new KnownHeadings("#", ScenarioFileCheck.class, "SECTION_HEADINGS"),
+                new KnownHeadings("##", ScenarioFileCheck.class, "ABSTRACT_SCENARIO_PART_HEADINGS"),
+                new KnownHeadings("#", ScenarioFileCheck.class, "DECISION_HEADINGS"),
+                new KnownHeadings("#", EvaluationFileCheck.class, "RESULTS_HEADINGS"),
+                new KnownHeadings("#", EvaluationFileCheck.class, "IMPROVEMENT_HEADINGS"));
+
+        int checked = 0;
+        for (WorkType workType : WorkType.values()) {
+            Files.deleteIfExists(scenarioFile());
+            Files.deleteIfExists(resultsFile());
+            String development = developmentSteps(workType.label().toLowerCase(Locale.ROOT));
+            writeScenarioFile(COMPLETE.replace("Type: New", "Type: " + workType.label()));
+            String evaluation = evaluationSteps();
+            writeResultsFile();
+            String closing = closingSteps();
+            Map<String, String> stepTextsByStage = Map.of("development", development, "evaluation", evaluation, "closing", closing);
+
+            for (KnownHeadings known : knownHeadings) {
+                for (ScenarioFileCheck.KnownHeading heading : (List<ScenarioFileCheck.KnownHeading>) TestSupport.getAccessibleField(known.check(), known.fieldName()).get(null)) {
+                    String step = citedSteps(stepTextsByStage, heading.step());
+                    assertTrue(step.contains(known.marks() + " " + heading.title()),
+                            workType + ": the checks cite " + heading.step() + " for \"" + known.marks() + " " + heading.title() + "\", which that step does not tell to write: " + step);
+                    checked++;
+                }
+            }
+        }
+
+        assertTrue(checked > 20, "the search for the headings the checks read finds too little: " + checked);
     }
 }

@@ -5,13 +5,10 @@ import com.fasterxml.jackson.annotation.JsonPropertyDescription;
 import java.util.List;
 
 public record NormalizationDTO(
-    @JsonPropertyDescription("Version of the matching rules")
-    int version,
-    
-    @JsonPropertyDescription("True if the matching rules were applied")
+    @JsonPropertyDescription("True if the normalization rules were applied")
     boolean applied,
     
-    @JsonPropertyDescription("Number of pairs each rule matched")
+    @JsonPropertyDescription("Number of parts each rule matched or left out")
     List<RuleCountDTO> counts
 ) {
 }

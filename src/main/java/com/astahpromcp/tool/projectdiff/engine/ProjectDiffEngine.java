@@ -101,7 +101,7 @@ public final class ProjectDiffEngine {
         for (ToleratedDifference difference : ToleratedDifference.values()) {
             counts.add(new RuleCountDTO(difference.ruleName(), tolerated.getOrDefault(difference, 0)));
         }
-        NormalizationDTO normalization = new NormalizationDTO(NormalizationRule.VERSION, normalize, counts);
+        NormalizationDTO normalization = new NormalizationDTO(normalize, counts);
         
         Outcome outcome = new Outcome(new SummaryDTO(items.size(), added, removed, modified, 0, 0), normalization, List.copyOf(warnings));
         sink.begin(outcome);

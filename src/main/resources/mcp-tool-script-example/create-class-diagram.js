@@ -193,12 +193,12 @@ tools.set_name({ targetNamedElementId: holds.associationEndA.id, name: 'order' }
 tools.set_name({ targetNamedElementId: holds.associationEndB.id, name: 'line' });
 
 tools.set_multiplicity_of_asso_end_a({
-    targetAttributeId: holds.associationEndA.id,
+    targetAssociationEndId: holds.associationEndA.id,
     lowerMultiplicity: '1',
     upperMultiplicity: ''
 });
 tools.set_multiplicity_of_asso_end_b({
-    targetAttributeId: holds.associationEndB.id,
+    targetAssociationEndId: holds.associationEndB.id,
     lowerMultiplicity: '0',
     upperMultiplicity: '*'
 });

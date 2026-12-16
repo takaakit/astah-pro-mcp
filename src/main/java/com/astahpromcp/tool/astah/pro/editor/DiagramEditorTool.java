@@ -297,7 +297,6 @@ public class DiagramEditorTool extends AstahToolProvider {
     private DiagramDTO deleteDiagram(DeleteDiagramDTO param) throws Exception {
         IDiagram astahDiagram = astahProToolSupport.getDiagram(param.targetDiagramId());
         
-        // Delete target diagram
         DiagramDTO diagramDTO = DiagramDTOAssembler.toDTO(astahDiagram);
         
         DiagramEditor diagramEditor;
@@ -309,6 +308,7 @@ public class DiagramEditorTool extends AstahToolProvider {
         
         diagramEditor.setDiagram(astahDiagram);
         
+        // Delete target diagram
         systemPropertySupport.deleteWithoutConfirmationDialog(() -> {
             txnAstah.run(() -> {
                 diagramEditor.deleteDiagram();
@@ -325,7 +325,6 @@ public class DiagramEditorTool extends AstahToolProvider {
         
         IDiagram astahDiagram = astahProToolSupport.getDiagram(param.targetDiagramId());
         
-        // Delete target presentation
         PresentationDTO presentationDTO = PresentationDTOAssembler.toDTO(astahPresentation);
         
         DiagramEditor diagramEditor;
@@ -337,6 +336,7 @@ public class DiagramEditorTool extends AstahToolProvider {
         
         diagramEditor.setDiagram(astahDiagram);
         
+        // Delete target presentation
         systemPropertySupport.deleteWithoutConfirmationDialog(() -> {
             txnAstah.run(() -> {
                 diagramEditor.deletePresentation(astahPresentation);

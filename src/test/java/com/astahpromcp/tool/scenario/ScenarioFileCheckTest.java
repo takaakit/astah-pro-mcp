@@ -34,6 +34,12 @@ Library lending system - lends book copies to members.
 | S-01 | o | . |
 | S-02 | - | o |
 
+# Perspectives
+- Member
+  - P-01 (Usability): How many steps does the member take before the loan is recorded, and how does the member learn that it is?
+- Developer
+  - P-02 (Modifiability): Which parts does the developer have to change to replace a part of the system, and which other parts does that change reach?
+
 # Abstract Scenario
 ## Summary
 The system guarantees to members and developers that lending stays simple and open to change.
@@ -351,9 +357,9 @@ Library lending system - lends book copies to members.""", head);
     @Test
     void check_ng_reportsAnEmptyPartOfTheAbstractScenario() {
         assertOneProblem(COMPLETE.replace("The system guarantees to members and developers that lending stays simple and open to change.\n", ""),
-                "These parts of the \"# Abstract Scenario\" section are empty: \"## Summary\" (step 6).");
+                "These parts of the \"# Abstract Scenario\" section are empty: \"## Summary\" (step 7).");
         assertOneProblem(COMPLETE.replace("Members borrow what they need with little effort. Developers exchange a part of the system without disturbing the rest. The system stays simple to use while it changes.", "<one paragraph>"),
-                "are empty: \"## Narrative\" (step 6).");
+                "are empty: \"## Narrative\" (step 7).");
     }
 
     @Test
@@ -481,18 +487,98 @@ TestSys - a dummy system for checking the scenario file check
         assertFalse(result.complete());
         assertEquals(List.of("The scenario file is not valid UTF-8."), result.problems());
         assertEquals(Optional.empty(), result.workType());
-        assertEquals(List.of(), result.scenarioIds());
+        assertEquals(List.of(), result.scenarios());
         assertEquals(List.of(), result.decisionProblems());
     }
 
-    // The complete file with the given section under "# Architecture Decisions" at its end, as step 9 of the architecture scenario development has it written
+    // The complete file with the given section under "# Architecture Decisions" at its end, as step 10 of the architecture scenario development has it written
     static String withDecisions(String section) {
         return COMPLETE + "\n# Architecture Decisions\n" + section;
     }
 
     @Test
     void check_ok_returnsTheIdsOfTheConcreteScenarios() {
-        assertEquals(List.of("S-01", "S-02"), ScenarioFileCheck.check(COMPLETE).scenarioIds());
+        assertEquals(List.of("S-01", "S-02"), ScenarioFileCheck.check(COMPLETE).scenarios().stream().map(ScenarioFileCheck.Scenario::id).toList());
+    }
+
+    // The perspectives of the complete file, with the heading
+    private static final String PERSPECTIVES = """
+# Perspectives
+- Member
+  - P-01 (Usability): How many steps does the member take before the loan is recorded, and how does the member learn that it is?
+- Developer
+  - P-02 (Modifiability): Which parts does the developer have to change to replace a part of the system, and which other parts does that change reach?
+""";
+
+    // The complete file with other perspectives
+    private static String withPerspectives(String perspectives) {
+        assertTrue(COMPLETE.contains(PERSPECTIVES), "the complete file has changed its perspectives");
+        return COMPLETE.replace(PERSPECTIVES, perspectives);
+    }
+
+    // The member's question of the complete file, as it is listed
+    private static final String P01 = "  - P-01 (Usability): How many steps does the member take before the loan is recorded, and how does the member learn that it is?\n";
+
+    @Test
+    void check_ok_returnsEachScenarioWithItsStakeholderAndTheQuestionsOfItsPerspective() {
+        String withMoreQuestions = withPerspectives(PERSPECTIVES.replace(P01, P01 + "  - P-03 (usability): How does the member learn that a copy cannot be lent?\n"));
+
+        assertEquals(List.of(
+                new ScenarioFileCheck.Scenario("S-01", "Member", List.of("P-01", "P-03")),
+                new ScenarioFileCheck.Scenario("S-02", "Developer", List.of("P-02"))), ScenarioFileCheck.check(withMoreQuestions).scenarios());
+        assertEquals(List.of(), problemsOf(withMoreQuestions));
+    }
+
+    @Test
+    void check_ng_reportsMissingPerspectives() {
+        assertOneProblem(withPerspectives(""),
+                "The \"# Perspectives\" section is missing or holds no question such as \"P-01 (<quality attribute>): <question>\" under a stakeholder (step 6).");
+        assertOneProblem(withPerspectives("# Perspectives\n- Member\n- Developer\n"), "holds no question");
+        assertEquals(List.of(new ScenarioFileCheck.Scenario("S-01", "Member", List.of()), new ScenarioFileCheck.Scenario("S-02", "Developer", List.of())),
+                ScenarioFileCheck.check(withPerspectives("")).scenarios());
+    }
+
+    @Test
+    void check_ng_reportsAQuestionOutOfPlace() {
+        assertOneProblem(withPerspectives(PERSPECTIVES + "- P-03 (Usability): How does a member learn that a copy cannot be lent?\n"),
+                "These questions under \"# Perspectives\" are not listed under a stakeholder: P-03 (step 6).");
+    }
+
+    @Test
+    void check_ng_reportsAQualityAttributeOfAStakeholderWithoutAQuestion() {
+        assertOneProblem(withPerspectives(PERSPECTIVES.substring(0, PERSPECTIVES.indexOf("- Developer"))),
+                "Under \"# Perspectives\", these quality attributes of these stakeholders have no question: Developer - Modifiability (step 6).");
+
+        assertOneProblem(withPerspectives(PERSPECTIVES.replace("P-01 (Usability)", "P-01 (Performance)")), "have no question: Member - Usability (step 6).");
+    }
+
+    @Test
+    void check_ng_reportsAnItemThatIsNotAQuestionAnIdUsedTwiceAndAnEmptyQuestion() {
+        List<String> untagged = problemsOf(withPerspectives(PERSPECTIVES.replace("P-01 (Usability):", "P-01:")));
+        assertTrue(untagged.contains("These items under \"# Perspectives\" are not questions in the form \"P-01 (<quality attribute>): <question>\": "
+                + "P-01: How many steps does the member take before the loan is recorded, and how does the member learn that it is? (step 6)."), untagged.toString());
+        assertTrue(untagged.stream().anyMatch(problem -> problem.contains("have no question: Member - Usability")), untagged.toString());
+        assertEquals(2, untagged.size(), untagged.toString());
+        assertOneProblem(withPerspectives(PERSPECTIVES.replace(P01, "  - Usability\n  " + P01)), "are not questions in the form \"P-01 (<quality attribute>): <question>\": Usability (step 6).");
+
+        assertOneProblem(withPerspectives(PERSPECTIVES.replace("P-02 (Modifiability)", "P-01 (Modifiability)")),
+                "These question IDs are used more than once under \"# Perspectives\": P-01 (step 6).");
+        assertOneProblem(withPerspectives(PERSPECTIVES.replace(P01, "  - P-01 (Usability): <question>\n")),
+                "These questions under \"# Perspectives\" are empty: P-01 (step 6).");
+    }
+
+    @Test
+    void check_ok_readsPerspectivesInTheFormsAnAgentWritesThem() {
+        for (String perspectives : List.of(
+                // Emphasis marks and another case
+                PERSPECTIVES.replace("- Member\n", "- **Member**\n").replace("  - P-01 (Usability):", "  - **P-01** (usability):"),
+                // A question written over two lines, and tabs
+                PERSPECTIVES.replace("loan is recorded, and how", "loan is recorded,\n    and how"),
+                PERSPECTIVES.replace("\n  - ", "\n\t- "))) {
+            String contents = withPerspectives(perspectives);
+            assertEquals(List.of(), problemsOf(contents), perspectives);
+            assertEquals(List.of("P-01"), ScenarioFileCheck.check(contents).scenarios().get(0).questions(), perspectives);
+        }
     }
 
     @Test
@@ -523,11 +609,11 @@ TestSys - a dummy system for checking the scenario file check
         assertTrue(result.complete(), "the decisions are written after the scenarios are fully developed: " + result.problems());
         List<String> problems = result.decisionProblems();
         for (String expected : List.of(
-                "are not decisions in the form \"- D-01: <the decision> (S-01, S-02)\": Split the catalog (S-02) (step 9).",
-                "These decision IDs are used more than once under \"# Architecture Decisions\": D-01 (step 9).",
-                "do not end with the IDs of the scenarios they serve in parentheses, or with \"(none)\": D-02 (step 9).",
-                "name these scenario IDs, which \"# Concrete Scenarios\" does not have: S-09 (step 9).",
-                "do not say what was decided: D-04 (step 9).")) {
+                "are not decisions in the form \"- D-01: <the decision> (S-01, S-02)\": Split the catalog (S-02) (step 10).",
+                "These decision IDs are used more than once under \"# Architecture Decisions\": D-01 (step 10).",
+                "do not end with the IDs of the scenarios they serve in parentheses, or with \"(none)\": D-02 (step 10).",
+                "name these scenario IDs, which \"# Concrete Scenarios\" does not have: S-09 (step 10).",
+                "do not say what was decided: D-04 (step 10).")) {
             assertTrue(problems.stream().anyMatch(problem -> problem.contains(expected)), expected + " is not among " + problems);
         }
         assertEquals(5, problems.size(), problems.toString());
@@ -537,6 +623,6 @@ TestSys - a dummy system for checking the scenario file check
     void check_ng_reportsADecisionHeadingWrittenTwice() {
         List<String> problems = ScenarioFileCheck.check(withDecisions("- D-01: Record loans alone (S-01)\n\n# Architecture Decisions\n- D-02: Notify through an interface (S-02)\n")).decisionProblems();
 
-        assertEquals(List.of("The heading \"# Architecture Decisions\" appears more than once: write the section once, under a single heading (step 9)."), problems);
+        assertEquals(List.of("The heading \"# Architecture Decisions\" appears more than once: write the section once, under a single heading (step 10)."), problems);
     }
 }

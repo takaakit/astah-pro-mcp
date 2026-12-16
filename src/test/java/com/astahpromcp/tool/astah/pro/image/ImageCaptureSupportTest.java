@@ -334,7 +334,7 @@ public class ImageCaptureSupportTest {
         
         // Each one unit past one edge: the left, the top, the right and the bottom
         for (int[] area : new int[][] {{-101, -25, 100, 50}, {-50, -51, 100, 50}, {201, 100, 100, 50}, {200, 101, 100, 50}}) {
-            Exception thrown = assertThrows(Exception.class,
+            Exception thrown = assertThrows(IllegalArgumentException.class,
                     () -> support.createCroppedImageContent(DIAGRAM_ID, area[0], area[1], area[2], area[3]));
             assertTrue(thrown.getMessage().contains("extends outside the diagram bounds"), thrown.getMessage());
         }
@@ -348,9 +348,24 @@ public class ImageCaptureSupportTest {
         IDiagram diagram = diagramExporting(noiseImage(4, 2));
         when(diagram.getBoundRect()).thenReturn(new Rectangle2D.Double(0, 0, 4000, 2000));
         
-        Exception thrown = assertThrows(Exception.class,
+        Exception thrown = assertThrows(IllegalArgumentException.class,
                 () -> supportFor(diagram, outputDir).createCroppedImageContent(DIAGRAM_ID, 0, 0, 1, 1));
         assertTrue(thrown.getMessage().contains("too small to produce an image"), thrown.getMessage());
+    }
+    
+    @Test
+    void createCroppedImageContent_ng_rejectsANonPositiveSizeWithoutExportingIt(@TempDir Path outputDir) throws Exception {
+        IDiagram diagram = diagramExporting(noiseImage(800, 400));
+        when(diagram.getBoundRect()).thenReturn(new Rectangle2D.Double(0, 0, 400, 200));
+        ImageCaptureSupport support = supportFor(diagram, outputDir);
+        
+        // A zero width, and a negative height
+        for (int[] area : new int[][] {{0, 0, 0, 50}, {0, 0, 100, -1}}) {
+            Exception thrown = assertThrows(IllegalArgumentException.class,
+                    () -> support.createCroppedImageContent(DIAGRAM_ID, area[0], area[1], area[2], area[3]));
+            assertTrue(thrown.getMessage().contains("must be positive"), thrown.getMessage());
+        }
+        verify(diagram, never()).exportImage(anyString(), anyString(), anyDouble());
     }
     
     @Test

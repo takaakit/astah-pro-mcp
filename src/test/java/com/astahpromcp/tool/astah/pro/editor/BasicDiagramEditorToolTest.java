@@ -16,6 +16,7 @@ import com.change_vision.jude.api.inf.exception.InvalidEditingException;
 import com.change_vision.jude.api.inf.model.IClass;
 import com.change_vision.jude.api.inf.model.IClassDiagram;
 import com.change_vision.jude.api.inf.model.IDiagram;
+import com.change_vision.jude.api.inf.model.IMindMapDiagram;
 import com.change_vision.jude.api.inf.model.ISequenceDiagram;
 import com.change_vision.jude.api.inf.presentation.INodePresentation;
 import com.change_vision.jude.api.inf.presentation.IPresentation;
@@ -174,14 +175,57 @@ public class BasicDiagramEditorToolTest {
         });
         
         // Check exception
+        assertInstanceOf(IllegalArgumentException.class, exception.getCause());
         String message = exception.getCause().getMessage();
         assertTrue(message.startsWith("The note cannot be created on this diagram as it is."), message);
         assertTrue(message.contains(String.format("%.1f", BasicDiagramEditorTool.NOTE_MAX_WIDTH)), message);
+        // An actual newline, not the escape sequence, and how many lines at least
+        assertTrue(message.contains("U+000A"), message);
+        assertTrue(message.matches("(?s).*at least \\d+ lines.*"), message);
         InvalidEditingException cause = assertInstanceOf(InvalidEditingException.class, exception.getCause().getCause());
         assertEquals(InvalidEditingException.UNSUPPORTED_ELEMENT_ERROR_KEY, cause.getKey());
         
         // Check no note is created
         assertEquals(notesBefore, countNotes(sequenceDiagram));
+    }
+    
+    @Test
+    void createNote_ok_onMindMap() throws Exception {
+        // Draw a mind map
+        IMindMapDiagram mindMap = new TransactionSupport(projectAccessor.getTransactionManager()).call(() ->
+            projectAccessor.getDiagramEditorFactory().getMindmapEditor().createMindmapDiagram(projectAccessor.getProject(), "Mind Map0"));
+        int notesBefore = countNotes(mindMap);
+        
+        // Create input DTO
+        NewNoteDTO inputDTO = new NewNoteDTO(
+            mindMap.getId(),
+            "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            100,
+            200);
+        
+        // ----------------------------------------
+        // Call createNote()
+        // ----------------------------------------
+        NodePresentationDTO outputDTO = TestSupport.instance().invokeToolMethodReturningDtoAndContents(
+            createNote,
+            tool,
+            inputDTO,
+            NodePresentationDTO.class);
+        
+        // Check output DTO
+        assertNotNull(outputDTO);
+        
+        // Get created note
+        INodePresentation createdNote = (INodePresentation) TestSupport.instance().getPresentationById(
+            outputDTO.presentation().id());
+        
+        // Check with the created note
+        assertEquals("Note", createdNote.getType());
+        assertEquals(mindMap, createdNote.getDiagram());
+        assertEquals(notesBefore + 1, countNotes(mindMap));
+        assertEquals(800.0, createdNote.getWidth(), 0.1);
+        assertEquals(100.0, createdNote.getLocation().getX(), 0.1);
+        assertEquals(200.0, createdNote.getLocation().getY(), 0.1);
     }
     
     @Test

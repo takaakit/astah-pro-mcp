@@ -28,7 +28,7 @@ public class AstahProMcpGuideTool implements ToolProvider {
             return List.of(
                 ToolSupport.toolDefinitionReturningDto(
                     "astah_pro_mcp_guide",
-                    "MCP client (you) MUST call this tool function before referencing or editing an Astah project to understand how to use this MCP server.",
+                    "MCP client (you) MUST call this tool function before referencing or editing an Astah project to understand how to use this MCP server. If no project is open, it first creates a new, unsaved one.",
                     this::getGuide,
                     NoInputDTO.class,
                     GuideDTO.class)
@@ -61,7 +61,8 @@ public class AstahProMcpGuideTool implements ToolProvider {
         
         String primitiveTypes = "";
         for (String primitiveTypeName : primitiveTypeNames) {
-            primitiveTypes += primitiveTypeName + System.lineSeparator();
+            // LF whatever the OS, like the rest of the guide
+            primitiveTypes += primitiveTypeName + "\n";
         }
         
         String contents = """
@@ -79,7 +80,7 @@ IMPORTANT POINTS to Keep in Mind:
   Only the agent the user asked does this: a subagent MUST NOT call the architecture scenario development steps tool, the architecture scenario evaluation steps tool, or the tool that sets their working directory aside, and calls the read architecture scenarios tool instead.
 * When you create a new diagram, you MUST create and refine a preliminary layout of that diagram first, by calling the preliminary layout steps tool and performing the work in strict accordance with the steps it returns. Do this after you have decided what the diagram is to show - the elements to appear on it and the relationships between them - and immediately before you begin working out where on the diagram its presentations are to be placed. Do not do it while what the diagram is to show is still undecided, and do not do it once you have begun deciding where a presentation goes. Whether the diagram itself has been created by then makes no difference to this timing. Lay the diagram out in accordance with the preliminary layout once that layout has been finalized. As an exception, when adding and deleting presentations on an existing diagram requires rearranging most of a region of it, you may also create a preliminary layout of that region in the same way; the steps the tool returns say how to treat the presentations outside the region.
 * As part of drawing a new diagram, create a note in the upper-left corner of the diagram that describes what the diagram is meant to illustrate. This note describes the diagram as a whole rather than any particular element, so NEVER connect it to an element with a note anchor.
-* As part of drawing a new diagram, insert an SVG illustrative graphic in the upper-right corner of the diagram that represents the content of the diagram, NOT its diagram type (such as class diagram or sequence diagram). Draw it as a sophisticated, text-free illustration of the subject, never as a cheap-looking one. Write colors as #RRGGBB, because rgba(), hsl() and var() are rendered black. If your edits make an existing illustrative graphic no longer represent the content of the diagram, replace it with one inserted in the same way.
+* As part of drawing a new diagram, insert an SVG illustrative graphic in the upper-right corner of the diagram that represents the content of the diagram, NOT its diagram type (such as class diagram or sequence diagram). Draw it as a sophisticated, text-free illustration of the subject, never as a cheap-looking one. Write colors as #RRGGBB, because rgba(), hsl() and var() are rendered black. If your edits make an existing illustrative graphic no longer represent the content of the diagram, replace it with one inserted in the same way. On a mind map, insert it into the root topic instead of in the upper-right corner.
 * Immediately after creating a new class, interface, or enumeration element, describe the responsibility of that element in the element's definition field.
 * When you place new elements on the diagram or your edits resize existing ones, as a final check, be sure to re-verify that the placement coordinates of those elements are appropriate and properly aligned (e.g., centered alignment, top-edge alignment, etc.), and always make any necessary fine adjustments to their coordinates.
 * When creating a presentation on a diagram that corresponds to a model, you must provide not only the diagram information but also the information of the corresponding model. In contrast, some presentations, such as notes, need no corresponding model information when they are created.  
@@ -237,7 +238,6 @@ Element ---> "owner element" Element
 Element ---> "corresponding presentations" Presentation
 Element ---> "tagged values" TaggedValue
 Element ---> "comments" Comment
-Element ---> "tagged values" TaggedValue
 NamedElement ---> "client dependencies" Dependency
 NamedElement ---> "supplier dependencies" Dependency
 NamedElement ---> "client realizations" Realization
@@ -267,7 +267,7 @@ Usage ---> "supplier" NamedElement
 Comment ---> "annotated elements" Element
 InstanceSpecification ---> "corresponding classifier" Class
 InstanceSpecification ---> "link ends" LinkEnd
-Link ---> "link ends" Attribute
+Link ---> "link ends" LinkEnd
 LinkEnd ---> "type" InstanceSpecification
 Diagram ---> "drawn presentations" Presentation
 NodePresentation ---> "links" LinkPresentation

@@ -12,7 +12,7 @@ public class DiffResultDTOTest {
     
     private static DiffResultDTO header() {
         return DiffResultDTO.withoutPage("d1-abc", DiffStatus.DONE, "", DiffFailureDTO.empty(), SIDE, SIDE,
-                new NormalizationDTO(2, false, List.of()), List.of(), List.of(), SummaryDTO.empty(), "result.json");
+                new NormalizationDTO(false, List.of()), List.of(), List.of(), SummaryDTO.empty(), "result.json");
     }
     
     // An answer without a page starts at the beginning of the result, holds no changes, and says nothing comes after it

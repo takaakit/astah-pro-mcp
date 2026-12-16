@@ -44,7 +44,7 @@ public final class McpToolScriptDispatcher {
     }
     
     // Called from JavaScript. Both the arguments and the return value are JSON strings.
-    // Every failure leaves as an exception so that the script stops at the failing call instead of carrying on with a value that looks like a result; the executor turns it into ScriptResultDTO(ok=false).
+    // Every failure leaves as an exception so that the script stops at the failing call instead of carrying on with a value that looks like a result; the executor turns it into McpToolScriptExecutor.Result(ok=false), which McpToolScriptTool returns as McpToolScriptResultDTO.
     //
     // The message is kept rather than a bare flag because a caught exception is gone by the time the run ends, and the run would otherwise have nothing to tell the caller but that something, somewhere, failed.
     //

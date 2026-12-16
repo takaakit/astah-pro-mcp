@@ -35,4 +35,17 @@ public class McpServerInfoTest {
         assertEquals(Optional.empty(), McpServerInfo.buildIdOf("${project.version}", "2026-11-09T08:00:00Z"));
         assertEquals(Optional.empty(), McpServerInfo.buildIdOf("0.3.6", "${build.timestamp}"));
     }
+    
+    @Test
+    void userAgentOf_ok_namesTheServerAndItsVersion() {
+        assertEquals("astah-pro-mcp/0.3.8", McpServerInfo.userAgentOf("0.3.8"));
+    }
+    
+    @Test
+    void userAgentOf_ng_leavesOutAVersionThatIsNotKnown() {
+        assertEquals("astah-pro-mcp", McpServerInfo.userAgentOf("unknown"));
+        assertEquals("astah-pro-mcp", McpServerInfo.userAgentOf("${project.version}"));
+        assertEquals("astah-pro-mcp", McpServerInfo.userAgentOf(""));
+        assertEquals("astah-pro-mcp", McpServerInfo.userAgentOf(null));
+    }
 }

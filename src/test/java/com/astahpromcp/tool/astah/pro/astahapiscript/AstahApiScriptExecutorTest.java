@@ -180,6 +180,16 @@ public class AstahApiScriptExecutorTest {
         assertTrue(result.ok(), result.errorMessage());
         assertEquals("e\n", result.errorOutput());
     }
+    
+    @Test
+    void execute_ng_endsEveryLineOfTheErrorMessageWithLf() {
+        AstahApiScriptExecutor executor = new AstahApiScriptExecutor(projectAccessor, 30);
+        
+        AstahApiScriptExecutor.Result result = executor.execute("var x = ;");
+        
+        assertFalse(result.ok());
+        assertTrue(result.errorMessage().contains("Expected an operand but found ;\nvar x = ;\n"), result.errorMessage());
+    }
 
     @Test
     void execute_ok_truncatesRunawayOutputAndSaysSo() {
@@ -336,6 +346,19 @@ public class AstahApiScriptExecutorTest {
         assertTrue(result.errorMessage().contains("broke on purpose"), result.errorMessage());
         assertTrue(result.errorMessage().contains("could not be aborted"), result.errorMessage());
         assertTrue(result.errorMessage().endsWith("Check the model before running the script again."), result.errorMessage());
+    }
+    
+    // The column is the one Nashorn reports, counted from 0, so that it agrees with the column number in the message.
+    @Test
+    void execute_ng_reportsTheColumnOfASyntaxErrorCountedFromZero() {
+        AstahApiScriptExecutor executor = new AstahApiScriptExecutor(projectAccessor, 30);
+        
+        AstahApiScriptExecutor.Result result = executor.execute("var x = ;");
+        
+        assertFalse(result.ok());
+        assertEquals(1, result.errorLine(), result.errorMessage());
+        assertEquals(8, result.errorColumn(), result.errorMessage());
+        assertTrue(result.errorMessage().contains("at column number 8"), result.errorMessage());
     }
     
     private static boolean awaitAccessRestored(long timeout, TimeUnit unit) throws InterruptedException {

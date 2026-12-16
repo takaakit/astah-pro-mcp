@@ -15,10 +15,10 @@ public record ERDatatypeDTO(
     @JsonPropertyDescription("Description")
     String description,
     
-    @JsonPropertyDescription("Length constraint. An empty string in case there is none.")
+    @JsonPropertyDescription("Length constraint: \"None\"/\"Required\"/\"Optional\"")
     String lengthConstraint,
     
-    @JsonPropertyDescription("Precision constraint. An empty string in case there is none.")
+    @JsonPropertyDescription("Precision constraint: \"None\"/\"Required\"/\"Optional\"")
     String precisionConstraint
 ) {
 }

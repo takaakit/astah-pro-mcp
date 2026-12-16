@@ -25,13 +25,13 @@ public record DiffResultDTO(
     @JsonPropertyDescription("Project compared to")
     ProjectSideDTO target,
     
-    @JsonPropertyDescription("Matching of the parts recreated with a new xmi.id")
+    @JsonPropertyDescription("How the parts that Astah recreates or recomputes on its own were matched or left out")
     NormalizationDTO normalization,
     
     @JsonPropertyDescription("Notes on reading the result")
     List<String> warnings,
     
-    @JsonPropertyDescription("Data never compared")
+    @JsonPropertyDescription("Data never compared, or left out under a condition")
     List<String> notCompared,
     
     @JsonPropertyDescription("Numbers of changed elements in the whole result, and of the changes in this page")

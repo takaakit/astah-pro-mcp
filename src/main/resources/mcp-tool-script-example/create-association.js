@@ -54,13 +54,13 @@ tools.set_name({
 // A multiplicity is given as a lower and an upper value. To write a single value such as 1,
 // set the lower one and leave the upper one empty.
 tools.set_multiplicity_of_asso_end_a({
-    targetAttributeId: endAId,
+    targetAssociationEndId: endAId,
     lowerMultiplicity: '1',
     upperMultiplicity: ''
 });
 
 tools.set_multiplicity_of_asso_end_b({
-    targetAttributeId: endBId,
+    targetAssociationEndId: endBId,
     lowerMultiplicity: '0',
     upperMultiplicity: '*'
 });

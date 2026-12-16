@@ -150,7 +150,7 @@ public class BasicModelEditorTool extends AstahToolProvider {
             
             ToolSupport.toolDefinitionReturningDto(
                 "create_asso_class",
-                "Create a new association and association class between the specified class (specified by ID) and the another specified class (specified by ID), and return the newly created model element of the association. The association end A and B role names are set to empty strings.",
+                "Create a new association and association class between the specified class (specified by ID) and the another specified class (specified by ID), and return the newly created model element of the association class. The association end A and B role names are set to empty strings.",
                 this::createAssociationClass,
                 NewAssociationClassDTO.class,
                 AssociationClassDTO.class),
@@ -192,7 +192,7 @@ public class BasicModelEditorTool extends AstahToolProvider {
             
             ToolSupport.toolDefinitionReturningDto(
                 "create_tagged_val",
-                "Create a new tagged value (name and value) to the specified element (specified by ID), and return the element after it is edited.",
+                "Create a new tagged value (key and value) to the specified element (specified by ID), and return the element after it is edited.",
                 this::createTaggedValue,
                 NewTaggedValueToElementDTO.class,
                 ElementDTO.class),
@@ -530,10 +530,10 @@ public class BasicModelEditorTool extends AstahToolProvider {
     }
     
     private AttributeDTO createQualifier(NewQualifierToAssociationEndDTO param) throws Exception {
-        IAttribute astahAssociationEnd = astahProToolSupport.getAttribute(param.targetAssociationEndId());
+        IAttribute astahAssociationEnd = astahProToolSupport.getAssociationEnd(param.targetAssociationEndId());
         IClass astahType = astahProToolSupport.getClassOrPrimitiveType(param.qualifierTypeId());
         
-        // Create an attribute on the owner class to serve as the qualifier
+        // Create a qualifier owned by the association end (not an attribute of the owner class)
         IAttribute createdAstahQualifier = txnAstah.call(() -> {
             return basicModelEditor.createQualifier(
                 astahAssociationEnd,

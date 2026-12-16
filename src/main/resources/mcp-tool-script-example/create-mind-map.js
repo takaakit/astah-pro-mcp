@@ -153,8 +153,5 @@ tools.create_link_between_topics({
     targetTopicId: paymentMethods
 });
 
-// A mind map takes no note presentation -- create_note fails on one -- so what a note would say
-// about the map as a whole belongs in the label of the root topic or of a floating topic.
-
 
 print('Created the mind map Checkout Redesign (' + diagramId + ').');

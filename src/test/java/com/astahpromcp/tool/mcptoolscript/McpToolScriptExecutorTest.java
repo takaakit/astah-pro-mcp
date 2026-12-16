@@ -156,6 +156,14 @@ public class McpToolScriptExecutorTest {
         assertTrue(result.ok(), result.errorMessage());
         assertEquals("a\nb\n", result.output());
     }
+    
+    @Test
+    void execute_ng_endsEveryLineOfTheErrorMessageWithLf() {
+        McpToolScriptExecutor.Result result = executor().execute("var x = ;");
+        
+        assertFalse(result.ok());
+        assertTrue(result.errorMessage().contains("Expected an operand but found ;\nvar x = ;\n"), result.errorMessage());
+    }
 
     @Test
     void execute_ok_logsHowManyToolFunctionCallsTheRunMade() {
@@ -380,6 +388,17 @@ public class McpToolScriptExecutorTest {
         assertFalse(result.ok());
         assertEquals(21, result.errorLine(),
                 "The line has to come from the script, not from the prelude: " + result.errorMessage());
+    }
+    
+    // The column is the one Nashorn reports, counted from 0, so that it agrees with the column number in the message.
+    @Test
+    void execute_ng_reportsTheColumnOfASyntaxErrorCountedFromZero() {
+        McpToolScriptExecutor.Result result = executor().execute("var x = ;");
+        
+        assertFalse(result.ok());
+        assertEquals(1, result.errorLine(), result.errorMessage());
+        assertEquals(8, result.errorColumn(), result.errorMessage());
+        assertTrue(result.errorMessage().contains("at column number 8"), result.errorMessage());
     }
     
     @Test
